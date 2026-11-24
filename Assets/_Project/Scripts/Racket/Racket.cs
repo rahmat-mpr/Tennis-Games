@@ -1,0 +1,131 @@
+using System;
+using UnityEngine;
+using UnityEngine.XR;
+
+namespace TennisArcade
+{
+    /// <summary>
+    /// Racket glued to a controller. Hit detection is a swept test in the racket's own frame: each physics step the
+    /// ball's previous and current positions are expressed relative to the racket's previous and current poses, and a
+    /// sign change across the string plane inside the head ellipse is a hit. This cannot tunnel, however fast the swing.
+    /// The face normal is the racket's local X axis (palm direction for a forehand grip).
+    /// </summary>
+    [DefaultExecutionOrder(-50)] // run before TennisBall.FixedUpdate so PreviousPosition is still last step's
+    public class Racket : MonoBehaviour
+    {
+        [Header("Rig")]
+        [SerializeField] private Transform rightHandAnchor;
+        [SerializeField] private Transform leftHandAnchor;
+        [SerializeField] private Vector3 gripPosition = new(0f, 0f, -0.04f);
+        [SerializeField] private Vector3 gripEuler = Vector3.zero;
+        [SerializeField] private Transform head;
+
+        [Header("Head shape (metres)")]
+        [SerializeField] private float headHalfWidth = 0.15f;
+        [SerializeField] private float headHalfLength = 0.18f;
+        [SerializeField] private float sweetSpotRadius = 0.065f;
+
+        [Header("Response")]
+        [SerializeField, Range(0f, 1f)] private float restitution = 0.8f;
+        [SerializeField, Range(0f, 1f)] private float tangentKeep = 0.7f;
+        [SerializeField] private float sweetSpotBoost = 1.15f;
+        [SerializeField] private float minReturnSpeed = 9f;
+        [SerializeField] private float maxReturnSpeed = 32f;
+
+        /// <summary>Raised on every hit: ball, contact point, swing speed at contact, sweet spot.</summary>
+        public event Action<TennisBall, Vector3, float, bool> BallHit;
+
+        /// <summary>Given the physics landing point, returns a point to steer toward, or null for no help.</summary>
+        public Func<Vector3, Vector3?> AssistPointProvider { get; set; }
+        public float AimAssist { get; set; }
+        public bool LeftHanded { get; private set; }
+        public XRNode HandNode => LeftHanded ? XRNode.LeftHand : XRNode.RightHand;
+        public Vector3 HeadPosition => head.position;
+        public float HeadSpeed { get; private set; }
+
+        private Pose _previousPose;
+        private bool _hasPrevious;
+
+        private void Awake() => SetLeftHanded(false);
+
+        public void SetLeftHanded(bool left)
+        {
+            LeftHanded = left;
+            Transform anchor = left ? leftHandAnchor : rightHandAnchor;
+            if (anchor) transform.SetParent(anchor, false);
+            transform.SetLocalPositionAndRotation(gripPosition, Quaternion.Euler(gripEuler));
+            _hasPrevious = false;
+        }
+
+        private void FixedUpdate()
+        {
+            var current = new Pose(head.position, head.rotation);
+            if (!_hasPrevious)
+            {
+                _previousPose = current;
+                _hasPrevious = true;
+                return;
+            }
+
+            float dt = Time.fixedDeltaTime;
+            HeadSpeed = (current.position - _previousPose.position).magnitude / dt;
+
+            for (int i = TennisBall.Active.Count - 1; i >= 0; i--)
+                TryHit(TennisBall.Active[i], _previousPose, current, dt);
+
+            _previousPose = current;
+        }
+
+        private void TryHit(TennisBall ball, Pose previous, Pose current, float dt)
+        {
+            if (!ball.CanBeHit) return;
+
+            Vector3 a = ToLocal(previous, ball.PreviousPosition);
+            Vector3 b = ToLocal(current, ball.Body.position);
+            float r = ball.Radius;
+
+            bool crossed = (a.x > 0f) != (b.x > 0f) || Mathf.Abs(b.x) < r;
+            if (!crossed) return;
+
+            float t = Mathf.Abs(a.x - b.x) < 1e-6f ? 1f : Mathf.Clamp01(a.x / (a.x - b.x));
+            Vector3 local = Vector3.Lerp(a, b, t);
+            float ey = local.y / (headHalfWidth + r);
+            float ez = local.z / (headHalfLength + r);
+            if (ey * ey + ez * ez > 1f) return;
+
+            float side = Mathf.Abs(a.x) > 1e-6f ? Mathf.Sign(a.x) : -Mathf.Sign(b.x);
+            var facePoint = new Vector3(0f, local.y, local.z);
+            Quaternion contactRotation = Quaternion.Slerp(previous.rotation, current.rotation, t);
+            Vector3 contactPosition = Vector3.Lerp(previous.position, current.position, t) + contactRotation * facePoint;
+            Vector3 normal = contactRotation * Vector3.right * side;
+
+            // Velocity of the exact string point that met the ball, including the wrist rotation.
+            Vector3 racketVelocity = (FromLocal(current, facePoint) - FromLocal(previous, facePoint)) / dt;
+            Vector3 ballVelocity = ball.Body.linearVelocity;
+            if (Vector3.Dot(ballVelocity - racketVelocity, normal) >= 0f) return; // already separating
+
+            Vector3 velocity = HitResponse.Reflect(ballVelocity, racketVelocity, normal, restitution, tangentKeep);
+            bool sweet = new Vector2(local.y, local.z).magnitude <= sweetSpotRadius;
+            if (sweet) velocity *= sweetSpotBoost;
+
+            Vector3 start = contactPosition + normal * (r + 0.01f);
+            float gravity = -Physics.gravity.y;
+            if (velocity.z > 0f)
+            {
+                velocity = HitResponse.EnsureMinSpeed(velocity, minReturnSpeed);
+                Vector3? aim = AssistPointProvider?.Invoke(HitResponse.PredictLanding(start, velocity, gravity, r));
+                if (aim.HasValue) velocity = HitResponse.Assist(start, velocity, aim.Value, AimAssist, gravity);
+            }
+            velocity = Vector3.ClampMagnitude(velocity, maxReturnSpeed);
+
+            ball.Hit(start, velocity);
+            float swingSpeed = racketVelocity.magnitude;
+            XRInput.Haptic(HandNode, Mathf.Lerp(0.35f, 1f, swingSpeed / 12f), sweet ? 0.09f : 0.06f);
+            BallHit?.Invoke(ball, contactPosition, swingSpeed, sweet);
+        }
+
+        private static Vector3 ToLocal(Pose pose, Vector3 world) => Quaternion.Inverse(pose.rotation) * (world - pose.position);
+
+        private static Vector3 FromLocal(Pose pose, Vector3 local) => pose.position + pose.rotation * local;
+    }
+}

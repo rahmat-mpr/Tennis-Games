@@ -1,0 +1,25 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: dc22d0761e01f7048952ea69d471c5fc, type: 3}
+  m_Name: Difficulty Normal
+  m_EditorClassIdentifier: TennisArcade::TennisArcade.DifficultySettings
+  displayName: Normal
+  color: {r: 1, g: 0.8, b: 0.2, a: 1}
+  roundSeconds: 60
+  serveInterval: 2.4
+  preBounceTime: {x: 1, y: 1.15}
+  backhandChance: 0.25
+  sideJitter: 0.2
+  robotSlideRange: 2
+  aimAssist: 0.35
+  floatingTargets: 2
+  movingTargets: 0

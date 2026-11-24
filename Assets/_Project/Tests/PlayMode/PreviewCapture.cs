@@ -1,0 +1,102 @@
+using System;
+using System.Collections;
+using System.IO;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+
+namespace TennisArcade.Capture
+{
+    /// <summary>
+    /// Records a preview of a Normal round as JPG frames, driven by <see cref="DemoAutoPlayer"/>.
+    /// Skipped unless TENNIS_CAPTURE_DIR is set, so it never runs with the normal test suite.
+    /// Encode afterwards: ffmpeg -framerate 30 -i frame_%05d.jpg -pix_fmt yuv420p preview.mp4
+    /// </summary>
+    public class PreviewCapture
+    {
+        private const int Fps = 30;
+        private const float Seconds = 26f;
+
+        [UnityTest]
+        public IEnumerator CaptureNormalRound()
+        {
+            string dir = Environment.GetEnvironmentVariable("TENNIS_CAPTURE_DIR");
+            if (string.IsNullOrEmpty(dir)) Assert.Ignore("Set TENNIS_CAPTURE_DIR to record a preview.");
+            Directory.CreateDirectory(dir);
+            LogAssert.ignoreFailingMessages = true; // no headset: OpenXR logs init errors
+
+            SceneManager.LoadScene("TennisArcade");
+            yield return null;
+            yield return null;
+
+            Time.captureFramerate = Fps;
+            Time.fixedDeltaTime = 1f / 60f;
+
+            Transform head = Find("Main Camera");
+            Transform controller = Find("Right Controller");
+            DisableTracking(head);
+            DisableTracking(controller);
+            // XRI's modality manager hides untracked controllers; with no headset that would hide the racket.
+            foreach (MonoBehaviour behaviour in UnityEngine.Object.FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None))
+                if (behaviour.GetType().Name == "XRInputModalityManager") behaviour.enabled = false;
+            controller.gameObject.SetActive(true);
+
+            var player = new GameObject("Demo Player").AddComponent<DemoAutoPlayer>();
+            player.Controller = controller;
+            player.Head = head;
+            player.Racket = UnityEngine.Object.FindAnyObjectByType<Racket>();
+
+            var rt = new RenderTexture(1280, 720, 24) { antiAliasing = 4 };
+            var frame = new Texture2D(1280, 720, TextureFormat.RGB24, false);
+            Camera wide = MakeCamera("Capture Wide", new Vector3(0f, 3.2f, -17.5f), new Vector3(0f, 0.8f, 2f), 55f, rt);
+            Camera shoulder = MakeCamera("Capture Shoulder", new Vector3(-0.9f, 2.0f, -14.6f), new Vector3(0.4f, 0.9f, -3f), 62f, rt);
+
+            yield return null;
+            TennisBall.Resolved += (ball, outcome) =>
+                Debug.Log($"[Capture] {outcome.Kind} at {outcome.Position} points={outcome.BasePoints} target={(outcome.Target ? outcome.Target.name : "-")}");
+            player.Racket.BallHit += (ball, contact, speed, sweet) =>
+                Debug.Log($"[Capture] hit at {contact} swing={speed:F1} out={ball.Body.linearVelocity} sweet={sweet} assist={player.Racket.AimAssist} provider={player.Racket.AssistPointProvider != null}");
+            UnityEngine.Object.FindAnyObjectByType<GameManager>().StartGame(1);
+            int total = Mathf.RoundToInt(Seconds * Fps);
+            for (int i = 0; i < total; i++)
+            {
+                yield return null;
+                Camera cam = i < 3 * Fps || i > total - 2 * Fps ? wide : shoulder;
+                cam.Render();
+                RenderTexture.active = rt;
+                frame.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+                frame.Apply(false);
+                RenderTexture.active = null;
+                File.WriteAllBytes(Path.Combine(dir, $"frame_{i:00000}.jpg"), frame.EncodeToJPG(90));
+            }
+
+            Time.captureFramerate = 0;
+            Debug.Log($"[TennisArcade] Preview frames written to {dir}");
+        }
+
+        private static Camera MakeCamera(string name, Vector3 position, Vector3 lookAt, float fov, RenderTexture target)
+        {
+            var cam = new GameObject(name).AddComponent<Camera>();
+            cam.transform.SetPositionAndRotation(position, Quaternion.LookRotation(lookAt - position));
+            cam.fieldOfView = fov;
+            cam.targetTexture = target;
+            cam.enabled = false; // rendered manually
+            return cam;
+        }
+
+        // TrackedPoseDriver would snap the transforms back to a (missing) device pose.
+        private static void DisableTracking(Transform t)
+        {
+            foreach (MonoBehaviour behaviour in t.GetComponents<MonoBehaviour>())
+                if (behaviour.GetType().Name.Contains("TrackedPoseDriver")) behaviour.enabled = false;
+        }
+
+        private static Transform Find(string name)
+        {
+            foreach (Transform t in UnityEngine.Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                if (t.name == name) return t;
+            throw new InvalidOperationException($"{name} not found in scene");
+        }
+    }
+}

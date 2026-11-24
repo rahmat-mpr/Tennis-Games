@@ -1,0 +1,630 @@
+using System.IO;
+using TMPro;
+using UnityEditor;
+using UnityEditor.Build.Reporting;
+using UnityEditor.Events;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace TennisArcade.Editor
+{
+    /// <summary>
+    /// Builds the whole game scene from primitives so it is reproducible from code and reviewable in a diff.
+    /// Tools ▸ Tennis Arcade ▸ Build Scene  (re-run any time; it overwrites the scene and updates the assets).
+    /// </summary>
+    public static class SceneBuilder
+    {
+        private const string Root = "Assets/_Project";
+        private const string ScenePath = Root + "/Scenes/TennisArcade.unity";
+        private const string XrOriginPath = "Assets/Samples/XR Interaction Toolkit/3.5.1/Starter Assets/Prefabs/XR Origin (XR Rig).prefab";
+        private const string WindowsBuildPath = "Builds/Windows/TargetRush.exe";
+        private const float PlayerZ = -12.6f;
+
+        [MenuItem("Tools/Tennis Arcade/Build Scene", priority = 0)]
+        public static void BuildScene()
+        {
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            foreach (string folder in new[] { "Materials", "Settings", "Scenes", "Physics" })
+                EnsureFolder($"{Root}/{folder}");
+
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            DifficultySettings[] difficulties = CreateDifficulties();
+
+            BuildLighting();
+            BuildCourt();
+            (Transform head, Transform rightHand, Transform leftHand) = BuildRig();
+            Racket racket = BuildRacket(rightHand, leftHand);
+            FeedbackHub feedback = BuildFeedback(head);
+            TargetManager targets = BuildTargets();
+            TennisBall ballTemplate = BuildBallTemplate();
+            BallMachine machine = BuildBallBot(ballTemplate, head, racket, targets, feedback);
+            (Hud hud, TMP_Text highScores) = BuildHud();
+
+            var game = new GameObject("Game").AddComponent<GameManager>();
+            (GameObject menu, HitButton handButton) = BuildMenu(game, racket, feedback, highScores);
+            GameObject results = BuildResults(game, racket, feedback);
+
+            Set(hud, "highScoreText", highScores);
+            Set(game, "difficulties", difficulties);
+            Set(game, "machine", machine);
+            Set(game, "targets", targets);
+            Set(game, "racket", racket);
+            Set(game, "feedback", feedback);
+            Set(game, "hud", hud);
+            Set(game, "menuRoot", menu);
+            Set(game, "resultsRoot", results);
+            Set(game, "handButton", handButton);
+
+            EditorSceneManager.SaveScene(scene, ScenePath);
+            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[TennisArcade] Scene built: {ScenePath}");
+        }
+
+        [MenuItem("Tools/Tennis Arcade/Build Windows (PC VR)", priority = 20)]
+        public static void BuildWindows()
+        {
+            if (!File.Exists(ScenePath)) BuildScene();
+            var options = new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath },
+                locationPathName = WindowsBuildPath,
+                target = BuildTarget.StandaloneWindows64,
+                options = BuildOptions.None,
+            };
+            BuildReport report = BuildPipeline.BuildPlayer(options);
+            Debug.Log($"[TennisArcade] Windows build {report.summary.result}: {Path.GetFullPath(WindowsBuildPath)} " +
+                      $"({report.summary.totalSize / (1024 * 1024)} MB, {report.summary.totalErrors} errors)");
+            if (report.summary.result == BuildResult.Succeeded) EditorUtility.RevealInFinder(WindowsBuildPath);
+        }
+
+        // ---------------------------------------------------------------- world
+
+        private static void BuildLighting()
+        {
+            var sun = new GameObject("Sun").AddComponent<Light>();
+            sun.type = LightType.Directional;
+            sun.intensity = 1.15f;
+            sun.color = new Color(1f, 0.96f, 0.88f);
+            sun.shadows = LightShadows.Soft;
+            sun.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
+
+            RenderSettings.skybox = AssetDatabase.GetBuiltinExtraResource<Material>("Default-Skybox.mat");
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.55f, 0.65f, 0.8f);
+            RenderSettings.ambientEquatorColor = new Color(0.45f, 0.5f, 0.55f);
+            RenderSettings.ambientGroundColor = new Color(0.25f, 0.28f, 0.25f);
+            RenderSettings.sun = sun;
+        }
+
+        private static void BuildCourt()
+        {
+            Transform env = new GameObject("Environment").transform;
+            Prim(PrimitiveType.Plane, "Ground", env, new Vector3(0f, -0.012f, 0f), new Vector3(10f, 1f, 10f), Mat("Ground", new Color(0.16f, 0.34f, 0.22f)));
+            Prim(PrimitiveType.Cube, "Apron", env, new Vector3(0f, -0.006f, 0f), new Vector3(18f, 0.01f, 36f), Mat("Apron", new Color(0.18f, 0.42f, 0.36f)));
+            Prim(PrimitiveType.Cube, "Court", env, new Vector3(0f, -0.004f, 0f), new Vector3(2f * Court.DoublesHalfWidth, 0.01f, 2f * Court.HalfLength), Mat("Court", new Color(0.16f, 0.34f, 0.62f)));
+
+            Material line = Mat("Line", Color.white, unlit: true);
+            const float w = 0.05f, y = 0.003f, h = 0.004f;
+            float len = 2f * Court.HalfLength;
+            foreach (float z in new[] { -Court.HalfLength, Court.HalfLength })
+                Prim(PrimitiveType.Cube, "Baseline", env, new Vector3(0f, y, z), new Vector3(2f * Court.DoublesHalfWidth + w, h, w), line);
+            foreach (float x in new[] { -Court.DoublesHalfWidth, Court.DoublesHalfWidth, -Court.SinglesHalfWidth, Court.SinglesHalfWidth })
+                Prim(PrimitiveType.Cube, "Sideline", env, new Vector3(x, y, 0f), new Vector3(w, h, len), line);
+            foreach (float z in new[] { -Court.ServiceLineZ, Court.ServiceLineZ })
+                Prim(PrimitiveType.Cube, "Service Line", env, new Vector3(0f, y, z), new Vector3(2f * Court.SinglesHalfWidth, h, w), line);
+            Prim(PrimitiveType.Cube, "Center Service Line", env, new Vector3(0f, y, 0f), new Vector3(w, h, 2f * Court.ServiceLineZ), line);
+
+            // Net: the only court piece with a collider (5 cm deep so a fast ball cannot skip it).
+            Transform net = new GameObject("Net").transform;
+            net.SetParent(env, false);
+            Material post = Mat("Net Post", new Color(0.12f, 0.14f, 0.16f));
+            foreach (float x in new[] { -Court.NetHalfWidth, Court.NetHalfWidth })
+                Prim(PrimitiveType.Cylinder, "Post", net, new Vector3(x, Court.NetHeightPost / 2f, 0f), new Vector3(0.08f, Court.NetHeightPost / 2f, 0.08f), post);
+            var netCollider = new GameObject("Net Collider").AddComponent<BoxCollider>();
+            netCollider.transform.SetParent(net, false);
+            netCollider.transform.localPosition = new Vector3(0f, Court.NetHeightCenter / 2f, 0f);
+            netCollider.size = new Vector3(2f * Court.NetHalfWidth, Court.NetHeightCenter, 0.1f);
+
+            // A see-through mesh of thin strands: a solid panel would hide the whole near half of the target court.
+            Material strand = Mat("Net Strand", new Color(0.05f, 0.06f, 0.08f), unlit: true);
+            for (float sy = 0.1f; sy < Court.NetHeightCenter; sy += 0.12f)
+                Prim(PrimitiveType.Cube, "Strand H", net, new Vector3(0f, sy, 0f), new Vector3(2f * Court.NetHalfWidth, 0.008f, 0.008f), strand, castShadows: false);
+            for (float x = -Court.NetHalfWidth + 0.25f; x < Court.NetHalfWidth; x += 0.25f)
+                Prim(PrimitiveType.Cube, "Strand V", net, new Vector3(x, Court.NetHeightCenter / 2f, 0f), new Vector3(0.008f, Court.NetHeightCenter, 0.008f), strand, castShadows: false);
+            Prim(PrimitiveType.Cube, "Net Tape", net, new Vector3(0f, Court.NetHeightCenter + 0.03f, 0f), new Vector3(2f * Court.NetHalfWidth, 0.06f, 0.03f), line);
+
+            // Low stadium walls give the eye depth and a horizon to lock on to (comfort).
+            Material wall = Mat("Wall", new Color(0.1f, 0.13f, 0.25f));
+            Prim(PrimitiveType.Cube, "Back Wall", env, new Vector3(0f, 1.5f, 19f), new Vector3(30f, 3f, 0.3f), wall);
+            Prim(PrimitiveType.Cube, "Front Wall", env, new Vector3(0f, 1.5f, -19f), new Vector3(30f, 3f, 0.3f), wall);
+            Prim(PrimitiveType.Cube, "Left Wall", env, new Vector3(-13f, 1.5f, 0f), new Vector3(0.3f, 3f, 38f), wall);
+            Prim(PrimitiveType.Cube, "Right Wall", env, new Vector3(13f, 1.5f, 0f), new Vector3(0.3f, 3f, 38f), wall);
+            Text("Back Wall Title", env, new Vector3(0f, 1.6f, 18.8f), "TARGET RUSH", 16f, new Color(1f, 0.85f, 0.25f), 30f, 3f);
+
+            // Player spot marker so people know where to stand.
+            Prim(PrimitiveType.Cylinder, "Stand Here", env, new Vector3(0f, 0.004f, PlayerZ), new Vector3(0.6f, 0.002f, 0.6f), Mat("Stand Marker", new Color(1f, 0.85f, 0.25f), unlit: true));
+        }
+
+        private static (Transform head, Transform right, Transform left) BuildRig()
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(XrOriginPath);
+            if (!prefab) throw new FileNotFoundException("XR Origin prefab missing. Import XRI Starter Assets 3.5.1.", XrOriginPath);
+            var rig = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+            rig.transform.SetPositionAndRotation(new Vector3(0f, 0f, PlayerZ), Quaternion.identity);
+
+            // No locomotion at all: the ball always comes to the player (comfort + scope).
+            Transform locomotion = Find(rig.transform, "Locomotion");
+            if (locomotion) locomotion.gameObject.SetActive(false);
+            Transform right = Find(rig.transform, "Right Controller");
+            Transform left = Find(rig.transform, "Left Controller");
+            if (!right || !left) throw new MissingReferenceException("XR Origin has no Right/Left Controller children.");
+            foreach (Transform hand in new[] { right, left })
+                foreach (Transform child in hand)
+                    child.gameObject.SetActive(false); // rays, poke and teleport interactors are not used
+            return (Find(rig.transform, "Main Camera"), right, left);
+        }
+
+        private static Racket BuildRacket(Transform rightHand, Transform leftHand)
+        {
+            var racketGo = new GameObject("Racket");
+            racketGo.transform.SetParent(rightHand, false);
+            Transform t = racketGo.transform;
+
+            Prim(PrimitiveType.Cylinder, "Grip", t, new Vector3(0f, 0f, 0.09f), new Vector3(0.034f, 0.13f, 0.034f), Mat("Racket Grip", new Color(0.12f, 0.12f, 0.14f)), rotation: Quaternion.Euler(90f, 0f, 0f));
+            Prim(PrimitiveType.Cylinder, "Throat", t, new Vector3(0f, 0f, 0.25f), new Vector3(0.022f, 0.04f, 0.022f), Mat("Racket Frame", new Color(0.95f, 0.3f, 0.25f)), rotation: Quaternion.Euler(90f, 0f, 0f));
+
+            var head = new GameObject("Head").transform;
+            head.SetParent(t, false);
+            head.localPosition = new Vector3(0f, 0f, 0.45f);
+            // Cylinder axis turned onto local X: X = face normal, Y = head width, Z = head length.
+            Quaternion faceUp = Quaternion.Euler(0f, 0f, 90f);
+            Prim(PrimitiveType.Cylinder, "Frame", head, Vector3.zero, new Vector3(0.32f, 0.016f, 0.38f), Mat("Racket Frame", new Color(0.95f, 0.3f, 0.25f)), rotation: faceUp);
+            Prim(PrimitiveType.Cylinder, "Strings", head, Vector3.zero, new Vector3(0.28f, 0.018f, 0.34f), Mat("Racket Strings", new Color(0.92f, 0.95f, 0.85f), unlit: true), rotation: faceUp);
+            Prim(PrimitiveType.Cylinder, "Sweet Spot", head, Vector3.zero, new Vector3(0.09f, 0.019f, 0.09f), Mat("Racket Sweet Spot", new Color(1f, 0.85f, 0.25f), unlit: true), rotation: faceUp);
+
+            var racket = racketGo.AddComponent<Racket>();
+            Set(racket, "rightHandAnchor", rightHand);
+            Set(racket, "leftHandAnchor", leftHand);
+            Set(racket, "head", head);
+            return racket;
+        }
+
+        private static TennisBall BuildBallTemplate()
+        {
+            GameObject ball = Prim(PrimitiveType.Sphere, "Ball Template", null, new Vector3(0f, -5f, 0f), Vector3.one * 0.09f,
+                Mat("Ball", new Color(0.85f, 1f, 0.2f)), keepCollider: true, castShadows: false);
+            ball.GetComponent<SphereCollider>().sharedMaterial = PhysicsMat();
+
+            var body = ball.AddComponent<Rigidbody>();
+            body.mass = 0.057f;
+            body.linearDamping = 0f;
+            body.angularDamping = 0.3f;
+            body.interpolation = RigidbodyInterpolation.Interpolate;
+            body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+
+            GameObject shadow = Prim(PrimitiveType.Cylinder, "Blob Shadow", ball.transform, Vector3.zero, Vector3.one,
+                Mat("Ball Shadow", new Color(0.04f, 0.07f, 0.06f), unlit: true), castShadows: false);
+
+            var trail = ball.AddComponent<TrailRenderer>();
+            trail.time = 0.12f;
+            trail.startWidth = 0.07f;
+            trail.endWidth = 0f;
+            trail.minVertexDistance = 0.05f;
+            trail.shadowCastingMode = ShadowCastingMode.Off;
+            trail.sharedMaterial = Mat("Ball Trail", new Color(0.85f, 1f, 0.35f), unlit: true);
+
+            var tennisBall = ball.AddComponent<TennisBall>();
+            Set(tennisBall, "blobShadow", shadow.transform);
+            Set(tennisBall, "trail", trail);
+            ball.SetActive(false);
+            return tennisBall;
+        }
+
+        private static BallMachine BuildBallBot(TennisBall ballTemplate, Transform head, Racket racket, TargetManager targets, FeedbackHub feedback)
+        {
+            Transform bot = new GameObject("BallBot").transform;
+            bot.SetPositionAndRotation(new Vector3(0f, 0f, 11.2f), Quaternion.Euler(0f, 180f, 0f));
+
+            Material white = Mat("Bot White", new Color(0.92f, 0.93f, 0.95f));
+            Material orange = Mat("Bot Orange", new Color(1f, 0.55f, 0.15f));
+            Material dark = Mat("Bot Dark", new Color(0.1f, 0.11f, 0.13f));
+            Prim(PrimitiveType.Cylinder, "Base", bot, new Vector3(0f, 0.15f, 0f), new Vector3(0.9f, 0.15f, 0.9f), dark, keepCollider: true);
+            Prim(PrimitiveType.Capsule, "Body", bot, new Vector3(0f, 0.85f, 0f), new Vector3(0.7f, 0.55f, 0.6f), white, keepCollider: true);
+            Prim(PrimitiveType.Sphere, "Head", bot, new Vector3(0f, 1.55f, 0f), new Vector3(0.6f, 0.5f, 0.55f), orange);
+            Prim(PrimitiveType.Cube, "Visor", bot, new Vector3(0f, 1.58f, 0.25f), new Vector3(0.46f, 0.18f, 0.06f), dark);
+            Material eyeMat = Mat("Bot Eye", new Color(0.2f, 0.9f, 1f), unlit: true);
+            Renderer leftEye = Prim(PrimitiveType.Sphere, "Eye L", bot, new Vector3(-0.1f, 1.58f, 0.29f), Vector3.one * 0.09f, eyeMat).GetComponent<Renderer>();
+            Renderer rightEye = Prim(PrimitiveType.Sphere, "Eye R", bot, new Vector3(0.1f, 1.58f, 0.29f), Vector3.one * 0.09f, eyeMat).GetComponent<Renderer>();
+            Prim(PrimitiveType.Cylinder, "Antenna", bot, new Vector3(0f, 1.9f, 0f), new Vector3(0.02f, 0.12f, 0.02f), dark);
+            Prim(PrimitiveType.Sphere, "Antenna Tip", bot, new Vector3(0f, 2.05f, 0f), Vector3.one * 0.07f, Mat("Bot Red", new Color(1f, 0.25f, 0.25f), unlit: true));
+            GameObject barrel = Prim(PrimitiveType.Cylinder, "Barrel", bot, new Vector3(0f, 1.1f, 0.42f), new Vector3(0.22f, 0.22f, 0.22f), orange, rotation: Quaternion.Euler(90f, 0f, 0f));
+            var muzzle = new GameObject("Muzzle").transform;
+            muzzle.SetParent(bot, false);
+            muzzle.localPosition = new Vector3(0f, 1.1f, 0.72f);
+
+            var machine = bot.gameObject.AddComponent<BallMachine>();
+            Set(machine, "ballTemplate", ballTemplate);
+            Set(machine, "muzzle", muzzle);
+            Set(machine, "barrel", barrel.transform);
+            Set(machine, "eyes", new[] { leftEye, rightEye });
+            Set(machine, "playerHead", head);
+            Set(machine, "racket", racket);
+            Set(machine, "targets", targets);
+            Set(machine, "feedback", feedback);
+            return machine;
+        }
+
+        private static TargetManager BuildTargets()
+        {
+            Transform root = new GameObject("Targets").transform;
+            Material white = Mat("Target Ring", Color.white, unlit: true);
+            (float radius, int points, Color color, Vector3 pos)[] discs =
+            {
+                (1.1f, 10, new Color(0.25f, 0.65f, 1f), new Vector3(-2f, 0.002f, 8f)),
+                (0.75f, 25, new Color(1f, 0.6f, 0.15f), new Vector3(2f, 0.002f, 6f)),
+                (0.45f, 50, new Color(1f, 0.25f, 0.35f), new Vector3(0f, 0.002f, 10f)),
+            };
+
+            var floor = new Target[discs.Length];
+            for (int i = 0; i < discs.Length; i++)
+            {
+                var (radius, points, color, pos) = discs[i];
+                Transform t = new GameObject($"Floor Target {points}").transform;
+                t.SetParent(root, false);
+                t.localPosition = pos;
+                Material mat = Mat($"Target {points}", color, unlit: true);
+                Prim(PrimitiveType.Cylinder, "Disc", t, Vector3.zero, new Vector3(2f * radius, 0.002f, 2f * radius), mat, castShadows: false);
+                Prim(PrimitiveType.Cylinder, "Ring", t, new Vector3(0f, 0.0005f, 0f), new Vector3(1.3f * radius, 0.002f, 1.3f * radius), white, castShadows: false);
+                Prim(PrimitiveType.Cylinder, "Bull", t, new Vector3(0f, 0.001f, 0f), new Vector3(1.0f * radius, 0.002f, 1.0f * radius), mat, castShadows: false);
+                Text("Points", t, new Vector3(0f, 0.02f, 0f), points.ToString(), 2.2f * radius, Color.white, 2f, 1f)
+                    .transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                floor[i] = TargetComponent(t.gameObject, false, false, points, radius, color);
+            }
+
+            var orbs = new Target[3];
+            for (int i = 0; i < orbs.Length; i++)
+                orbs[i] = Orb(root, $"Orb {i}", 0.3f, 30, new Color(0.85f, 0.35f, 1f), false);
+            Target golden = Orb(root, "Golden Orb", 0.35f, 50, new Color(1f, 0.8f, 0.15f), true);
+
+            var manager = root.gameObject.AddComponent<TargetManager>();
+            Set(manager, "floorTargets", floor);
+            Set(manager, "floatingTargets", orbs);
+            Set(manager, "goldenTarget", golden);
+            return manager;
+        }
+
+        private static Target Orb(Transform parent, string name, float radius, int points, Color color, bool golden)
+        {
+            GameObject orb = Prim(PrimitiveType.Sphere, name, parent, new Vector3(0f, 2f, 6f), Vector3.one * (2f * radius),
+                Mat(golden ? "Orb Golden" : "Orb", color), keepCollider: true);
+            orb.GetComponent<SphereCollider>().isTrigger = true;
+            var body = orb.AddComponent<Rigidbody>();
+            body.isKinematic = true;
+            Prim(PrimitiveType.Cylinder, "Halo", orb.transform, Vector3.zero, new Vector3(1.5f, 0.01f, 1.5f), Mat("Orb Halo", Color.white, unlit: true), castShadows: false);
+            Target target = TargetComponent(orb, true, golden, points, radius, color);
+            orb.SetActive(false);
+            return target;
+        }
+
+        private static Target TargetComponent(GameObject go, bool floating, bool golden, int points, float radius, Color color)
+        {
+            var target = go.AddComponent<Target>();
+            Set(target, "floating", floating);
+            Set(target, "golden", golden);
+            Set(target, "points", points);
+            Set(target, "radius", radius);
+            Set(target, "color", color);
+            return target;
+        }
+
+        // ---------------------------------------------------------------- feedback & UI
+
+        private static FeedbackHub BuildFeedback(Transform head)
+        {
+            Transform root = new GameObject("Feedback").transform;
+            Material particle = ParticleMat();
+            Mesh cube = Resources.GetBuiltinResource<Mesh>("Cube.fbx");
+            ParticleSystem burst = Particles("Target Burst", root, particle, cube, 2.5f, 6f, 0.09f, 0.9f, 0.8f);
+            ParticleSystem sparks = Particles("Hit Sparks", root, particle, cube, 1f, 3f, 0.025f, 0.35f, 0.2f);
+
+            TextMeshPro popup = Text("Popup Template", root, Vector3.zero, "+10", 3f, Color.white, 4f, 1f);
+            popup.outlineWidth = 0.2f;
+            popup.outlineColor = new Color32(0, 0, 0, 200);
+            var popupComponent = popup.gameObject.AddComponent<ScorePopup>();
+            popup.gameObject.SetActive(false);
+
+            var hub = root.gameObject.AddComponent<FeedbackHub>();
+            Set(hub, "burst", burst);
+            Set(hub, "sparks", sparks);
+            Set(hub, "popupTemplate", popupComponent);
+            Set(hub, "viewer", head);
+            return hub;
+        }
+
+        private static (Hud hud, TMP_Text highScores) BuildHud()
+        {
+            var hud = new GameObject("Hud").AddComponent<Hud>();
+            Transform board = new GameObject("Scoreboard").transform;
+            board.SetParent(hud.transform, false);
+            board.localPosition = new Vector3(0f, 3.6f, 0.3f);
+            Prim(PrimitiveType.Cube, "Panel", board, new Vector3(0f, 0f, 0.15f), new Vector3(5.4f, 2.3f, 0.1f), Mat("Scoreboard", new Color(0.05f, 0.07f, 0.16f)));
+            TextMeshPro score = Text("Score", board, new Vector3(0f, 0.35f, 0f), "0", 11f, Color.white, 5f, 1.4f);
+            TextMeshPro time = Text("Time", board, new Vector3(0f, -0.65f, 0f), "1:00", 5.5f, Color.white, 5f, 0.8f);
+            TextMeshPro combo = Text("Combo", board, new Vector3(0f, 1.55f, 0f), "", 4.5f, new Color(0.55f, 0.95f, 1f), 8f, 0.8f);
+
+            TextMeshPro message = Text("Message", hud.transform, new Vector3(0f, 1.8f, PlayerZ + 3.2f), "", 2.6f, Color.white, 4f, 1f);
+            message.outlineWidth = 0.15f;
+            message.gameObject.SetActive(false);
+            TextMeshPro results = Text("Results", hud.transform, new Vector3(0f, 1.95f, PlayerZ + 2.6f), "", 1.2f, Color.white, 4f, 2f);
+            results.textWrappingMode = TextWrappingModes.Normal;
+            results.gameObject.SetActive(false);
+
+            Set(hud, "scoreboard", board.gameObject);
+            Set(hud, "scoreText", score);
+            Set(hud, "timeText", time);
+            Set(hud, "comboText", combo);
+            Set(hud, "messageText", message);
+            Set(hud, "resultsText", results);
+            board.gameObject.SetActive(false);
+
+            TextMeshPro highScores = Text("High Scores", null, new Vector3(0f, 1.5f, PlayerZ + 2.4f), "", 0.8f, new Color(0.8f, 0.9f, 1f), 4f, 0.4f);
+            return (hud, highScores);
+        }
+
+        private static (GameObject menu, HitButton handButton) BuildMenu(GameManager game, Racket racket, FeedbackHub feedback, TMP_Text highScores)
+        {
+            var menu = new GameObject("Menu");
+            menu.transform.position = new Vector3(0f, 0f, PlayerZ);
+            Text("Title", menu.transform, new Vector3(0f, 2.05f, 2.4f), "TARGET RUSH", 3.2f, new Color(1f, 0.85f, 0.25f), 4f, 0.6f);
+            Text("Subtitle", menu.transform, new Vector3(0f, 1.75f, 2.4f), "swing your racket through a block", 0.9f, Color.white, 4f, 0.3f);
+            highScores.transform.SetParent(menu.transform, true);
+
+            (string label, Color color)[] modes =
+            {
+                ("EASY", new Color(0.4f, 0.95f, 0.45f)),
+                ("NORMAL", new Color(1f, 0.8f, 0.2f)),
+                ("HARD", new Color(1f, 0.35f, 0.3f)),
+            };
+            for (int i = 0; i < modes.Length; i++)
+            {
+                HitButton button = Button(modes[i].label, menu.transform, new Vector3(-0.5f + 0.5f * i, 1.25f, 0.75f), modes[i].label, modes[i].color, racket, feedback);
+                UnityEventTools.AddIntPersistentListener(button.onPressed, game.StartGame, i);
+            }
+
+            HitButton hand = Button("Hand", menu.transform, new Vector3(0.95f, 1.0f, 0.55f), "RIGHT\nHAND", new Color(0.6f, 0.65f, 0.75f), racket, feedback);
+            UnityEventTools.AddPersistentListener(hand.onPressed, game.ToggleHand);
+            return (menu, hand);
+        }
+
+        private static GameObject BuildResults(GameManager game, Racket racket, FeedbackHub feedback)
+        {
+            var results = new GameObject("Results Menu");
+            results.transform.position = new Vector3(0f, 0f, PlayerZ);
+            HitButton retry = Button("RETRY", results.transform, new Vector3(-0.3f, 1.2f, 0.75f), "RETRY", new Color(0.4f, 0.95f, 0.45f), racket, feedback);
+            UnityEventTools.AddPersistentListener(retry.onPressed, game.Retry);
+            HitButton menu = Button("MENU", results.transform, new Vector3(0.3f, 1.2f, 0.75f), "MENU", new Color(0.6f, 0.65f, 0.75f), racket, feedback);
+            UnityEventTools.AddPersistentListener(menu.onPressed, game.GoToMenu);
+            results.SetActive(false);
+            return results;
+        }
+
+        private static HitButton Button(string name, Transform parent, Vector3 localPos, string label, Color color, Racket racket, FeedbackHub feedback)
+        {
+            var root = new GameObject($"Button {name}");
+            root.transform.SetParent(parent, false);
+            root.transform.localPosition = localPos;
+            GameObject body = Prim(PrimitiveType.Cube, "Body", root.transform, Vector3.zero, new Vector3(0.34f, 0.26f, 0.16f), Mat($"Button {name}", color));
+            TextMeshPro text = Text("Label", root.transform, new Vector3(0f, 0f, -0.085f), label, 0.55f, new Color(0.05f, 0.05f, 0.1f), 0.34f, 0.26f);
+
+            var button = root.AddComponent<HitButton>();
+            Set(button, "racket", racket);
+            Set(button, "feedback", feedback);
+            Set(button, "body", body.transform);
+            Set(button, "label", text);
+            return button;
+        }
+
+        // ---------------------------------------------------------------- assets
+
+        private static DifficultySettings[] CreateDifficulties()
+        {
+            return new[]
+            {
+                Difficulty("Easy", new Color(0.4f, 0.95f, 0.45f), 3.0f, new Vector2(1.25f, 1.4f), 0f, 0.1f, 1f, 0.6f, 1, false),
+                Difficulty("Normal", new Color(1f, 0.8f, 0.2f), 2.4f, new Vector2(1.0f, 1.15f), 0.25f, 0.2f, 2f, 0.35f, 2, false),
+                Difficulty("Hard", new Color(1f, 0.35f, 0.3f), 1.9f, new Vector2(0.8f, 0.95f), 0.5f, 0.3f, 3f, 0.15f, 3, true),
+            };
+        }
+
+        private static DifficultySettings Difficulty(string name, Color color, float interval, Vector2 preBounce, float backhand,
+            float jitter, float slide, float assist, int orbs, bool moving)
+        {
+            string path = $"{Root}/Settings/Difficulty {name}.asset";
+            var d = AssetDatabase.LoadAssetAtPath<DifficultySettings>(path);
+            if (!d)
+            {
+                d = ScriptableObject.CreateInstance<DifficultySettings>();
+                AssetDatabase.CreateAsset(d, path);
+            }
+            d.displayName = name;
+            d.color = color;
+            d.roundSeconds = 60f;
+            d.serveInterval = interval;
+            d.preBounceTime = preBounce;
+            d.backhandChance = backhand;
+            d.sideJitter = jitter;
+            d.robotSlideRange = slide;
+            d.aimAssist = assist;
+            d.floatingTargets = orbs;
+            d.movingTargets = moving;
+            EditorUtility.SetDirty(d);
+            return d;
+        }
+
+        private static Material Mat(string name, Color color, bool unlit = false)
+        {
+            string path = $"{Root}/Materials/{name}.mat";
+            Shader shader = Shader.Find(unlit ? "Universal Render Pipeline/Unlit" : "Universal Render Pipeline/Lit");
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!mat)
+            {
+                mat = new Material(shader);
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            mat.shader = shader;
+            mat.SetColor("_BaseColor", color);
+            if (!unlit) mat.SetFloat("_Smoothness", 0.25f);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static Material ParticleMat()
+        {
+            const string path = Root + "/Materials/Particle.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!mat)
+            {
+                mat = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit"));
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            mat.SetColor("_BaseColor", Color.white);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static PhysicsMaterial PhysicsMat()
+        {
+            const string path = Root + "/Physics/Ball.physicMaterial";
+            var mat = AssetDatabase.LoadAssetAtPath<PhysicsMaterial>(path);
+            if (!mat)
+            {
+                mat = new PhysicsMaterial("Ball");
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            mat.bounciness = 0.3f;
+            mat.dynamicFriction = 0.3f;
+            mat.staticFriction = 0.3f;
+            mat.bounceCombine = PhysicsMaterialCombine.Average;
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        // ---------------------------------------------------------------- helpers
+
+        private static GameObject Prim(PrimitiveType type, string name, Transform parent, Vector3 localPos, Vector3 scale, Material mat,
+            bool keepCollider = false, bool castShadows = true, Quaternion? rotation = null)
+        {
+            GameObject go = GameObject.CreatePrimitive(type);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.SetLocalPositionAndRotation(localPos, rotation ?? Quaternion.identity);
+            go.transform.localScale = scale;
+            var renderer = go.GetComponent<Renderer>();
+            renderer.sharedMaterial = mat;
+            renderer.shadowCastingMode = castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
+            if (!keepCollider) Object.DestroyImmediate(go.GetComponent<Collider>());
+            return go;
+        }
+
+        private static TextMeshPro Text(string name, Transform parent, Vector3 localPos, string text, float size, Color color, float width, float height)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            var tmp = go.AddComponent<TextMeshPro>();
+            tmp.text = text;
+            tmp.fontSize = size;
+            tmp.fontStyle = FontStyles.Bold;
+            tmp.color = color;
+            tmp.alignment = TextAlignmentOptions.Center;
+            tmp.textWrappingMode = TextWrappingModes.NoWrap;
+            tmp.rectTransform.sizeDelta = new Vector2(width, height);
+            return tmp;
+        }
+
+        private static ParticleSystem Particles(string name, Transform parent, Material mat, Mesh mesh, float speedMin, float speedMax,
+            float size, float lifetime, float gravity)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+            ParticleSystem.MainModule main = ps.main;
+            main.playOnAwake = false;
+            main.loop = false;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(lifetime * 0.6f, lifetime);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(speedMin, speedMax);
+            main.startSize = new ParticleSystem.MinMaxCurve(size * 0.5f, size);
+            main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+            main.gravityModifier = gravity;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.maxParticles = 400;
+
+            ParticleSystem.EmissionModule emission = ps.emission;
+            emission.rateOverTime = 0f;
+
+            ParticleSystem.ShapeModule shape = ps.shape;
+            shape.shapeType = ParticleSystemShapeType.Sphere;
+            shape.radius = 0.1f;
+
+            ParticleSystem.SizeOverLifetimeModule sizeOverLife = ps.sizeOverLifetime;
+            sizeOverLife.enabled = true;
+            sizeOverLife.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 0f));
+
+            var renderer = go.GetComponent<ParticleSystemRenderer>();
+            renderer.renderMode = ParticleSystemRenderMode.Mesh;
+            renderer.mesh = mesh;
+            renderer.sharedMaterial = mat;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            return ps;
+        }
+
+        private static void Set(Object target, string field, object value)
+        {
+            var so = new SerializedObject(target);
+            SerializedProperty p = so.FindProperty(field);
+            if (p == null)
+            {
+                Debug.LogError($"[TennisArcade] {target.GetType().Name}.{field} not found");
+                return;
+            }
+            switch (value)
+            {
+                case Object o: p.objectReferenceValue = o; break;
+                case Object[] array:
+                    p.arraySize = array.Length;
+                    for (int i = 0; i < array.Length; i++) p.GetArrayElementAtIndex(i).objectReferenceValue = array[i];
+                    break;
+                case bool b: p.boolValue = b; break;
+                case int i: p.intValue = i; break;
+                case float f: p.floatValue = f; break;
+                case Color c: p.colorValue = c; break;
+                case Vector3 v: p.vector3Value = v; break;
+                default: Debug.LogError($"[TennisArcade] unsupported value for {field}"); break;
+            }
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static Transform Find(Transform root, string name)
+        {
+            if (root.name == name) return root;
+            foreach (Transform child in root)
+            {
+                Transform found = Find(child, name);
+                if (found) return found;
+            }
+            return null;
+        }
+
+        private static void EnsureFolder(string path)
+        {
+            if (AssetDatabase.IsValidFolder(path)) return;
+            string parent = Path.GetDirectoryName(path).Replace('\\', '/');
+            EnsureFolder(parent);
+            AssetDatabase.CreateFolder(parent, Path.GetFileName(path));
+        }
+    }
+}
