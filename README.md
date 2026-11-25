@@ -61,7 +61,7 @@ Stand on the yellow marker. Every ball bounces once on your side and arrives bes
 1. Open the project in Unity **6000.3.16f1**.
 2. Run **Tools ▸ Tennis Arcade ▸ Build Scene**.
 3. To play in the editor, connect a headset through Quest Link or Air Link (or SteamVR) and press Play.
-4. To build the `.exe`, run **Tools ▸ Tennis Arcade ▸ Build Windows (PC VR)**. The output goes to `Builds/Windows/TargetRush.exe`.
+4. To build the `.exe`, run **Tools ▸ Tennis Arcade ▸ Build Windows (PC VR)**. The output goes to `Builds/Windows/TargetRush.exe`. The build uses the Mono scripting backend, so the IL2CPP Hub module is not needed. Leave out the `*_BurstDebugInformation_DoNotShip` folder when you zip the build.
 
 The build uses OpenXR on Windows with the Oculus Touch controller profile. Meta Quest through Link works. Valve Index and HTC Vive need their profile enabled in *Project Settings ▸ XR Plug-in Management ▸ OpenXR*.
 
