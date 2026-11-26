@@ -94,11 +94,15 @@ ffmpeg -framerate 30 -i C:\temp\frames\frame_%05d.jpg -pix_fmt yuv420p preview.m
 - **No spin.** There is no Magnus effect or topspin. The ball only spins for looks.
 - **No rally mode.** A boss mode where BallBot returns your shots was planned as a stretch goal and cut to keep the scope safe.
 - **No full UI system.** Only world-space text is used: no settings menu and no comfort options such as seated height.
-- **Graphics are basic Unity primitives.** No art assets were used.
+- **Most of the art is basic Unity primitives.** The racket, ball and BallBot use Sketchfab models; the court, stadium and crowd are primitives.
 
 ## Assets and tools
 
 - Unity XR Interaction Toolkit 3.5.1, from the *Starter Assets* sample: only the XR Origin rig, with locomotion and interactors turned off.
 - TextMeshPro, Unity URP, OpenXR and Meta OpenXR.
-- No third-party models, textures or sounds. All visuals are Unity primitives and all sound effects are generated in code.
-- **AI tools:** Claude (Anthropic) was used to research the design, plan the scope, write the code and write this README. Playtesting and tuning in the headset: *(fill in what you changed after testing)*.
+- **3D models from Sketchfab**, all licensed **CC Attribution 4.0** (https://creativecommons.org/licenses/by/4.0/). I prepared them in Blender through Blender MCP: joined the meshes, straightened the racket head so the strings line up with the hit plane, scaled them to real sizes, set the pivots and exported them as FBX to `Assets/_Project/Models/`. The scene builder replaces their materials with the project's own URP materials, and falls back to primitives if a model file is missing.
+  - "Tennis racket" by **turtlemode**: https://sketchfab.com/3d-models/a79f01ba56774f61bbe5a3196e2d7cf4
+  - "Simple Tennis Ball" by **photogrammetryblender3D**: https://sketchfab.com/3d-models/1d1deedefdfe47e9835f0703957e576e
+  - "Low-Poly Robot" by **Noddity** (used as BallBot): https://sketchfab.com/3d-models/86d19d907c344ee68fe4a00ae6f169e8
+- No third-party textures or sounds. Everything else is built from Unity primitives, and all audio is generated in code.
+- **AI tools:** Claude (Anthropic) was used to research the design, plan the scope, write the code and write this README, and to pick, prepare and export the Sketchfab models in Blender through Blender MCP. Playtesting and tuning in the headset: *(fill in what you changed after testing)*.

@@ -258,23 +258,42 @@ namespace TennisArcade.Editor
             var racketGo = new GameObject("Racket");
             racketGo.transform.SetParent(rightHand, false);
             Transform t = racketGo.transform;
-
-            Prim(PrimitiveType.Cylinder, "Grip", t, new Vector3(0f, 0f, 0.09f), new Vector3(0.034f, 0.13f, 0.034f), Mat("Racket Grip", new Color(0.12f, 0.12f, 0.14f)), rotation: Quaternion.Euler(90f, 0f, 0f));
-            Prim(PrimitiveType.Cylinder, "Throat", t, new Vector3(0f, 0f, 0.25f), new Vector3(0.022f, 0.04f, 0.022f), Mat("Racket Frame", new Color(0.95f, 0.3f, 0.25f)), rotation: Quaternion.Euler(90f, 0f, 0f));
-
+            Material frame = Mat("Racket Frame", new Color(0.95f, 0.3f, 0.25f));
+            Material strings = Mat("Racket Strings", new Color(0.92f, 0.95f, 0.85f), unlit: true);
+            Material grip = Mat("Racket Grip", new Color(0.12f, 0.12f, 0.14f));
             var head = new GameObject("Head").transform;
             head.SetParent(t, false);
-            head.localPosition = new Vector3(0f, 0f, 0.45f);
-            // Cylinder axis turned onto local X: X = face normal, Y = head width, Z = head length.
-            Quaternion faceUp = Quaternion.Euler(0f, 0f, 90f);
-            Prim(PrimitiveType.Cylinder, "Frame", head, Vector3.zero, new Vector3(0.32f, 0.016f, 0.38f), Mat("Racket Frame", new Color(0.95f, 0.3f, 0.25f)), rotation: faceUp);
-            Prim(PrimitiveType.Cylinder, "Strings", head, Vector3.zero, new Vector3(0.28f, 0.018f, 0.34f), Mat("Racket Strings", new Color(0.92f, 0.95f, 0.85f), unlit: true), rotation: faceUp);
-            Prim(PrimitiveType.Cylinder, "Sweet Spot", head, Vector3.zero, new Vector3(0.09f, 0.019f, 0.09f), Mat("Racket Sweet Spot", new Color(1f, 0.85f, 0.25f), unlit: true), rotation: faceUp);
+
+            // Racket.fbx: butt at origin, long axis Unity +Y, strings in the YZ plane. Turned so the handle runs
+            // along +Z and the hand sits 8 cm up the grip; strings centre is 0.506 m from the butt.
+            GameObject model = Model("Racket", t, new Vector3(0f, 0f, -0.08f), Quaternion.Euler(90f, 0f, 0f),
+                ("MainPlastic", frame), ("Thread", strings), ("Handle", grip));
+            if (model)
+            {
+                head.localPosition = new Vector3(0f, 0f, 0.426f);
+            }
+            else
+            {
+                Prim(PrimitiveType.Cylinder, "Grip", t, new Vector3(0f, 0f, 0.09f), new Vector3(0.034f, 0.13f, 0.034f), grip, rotation: Quaternion.Euler(90f, 0f, 0f));
+                Prim(PrimitiveType.Cylinder, "Throat", t, new Vector3(0f, 0f, 0.25f), new Vector3(0.022f, 0.04f, 0.022f), frame, rotation: Quaternion.Euler(90f, 0f, 0f));
+                head.localPosition = new Vector3(0f, 0f, 0.45f);
+                // Cylinder axis turned onto local X: X = face normal, Y = head width, Z = head length.
+                Quaternion faceUp = Quaternion.Euler(0f, 0f, 90f);
+                Prim(PrimitiveType.Cylinder, "Frame", head, Vector3.zero, new Vector3(0.32f, 0.016f, 0.38f), frame, rotation: faceUp);
+                Prim(PrimitiveType.Cylinder, "Strings", head, Vector3.zero, new Vector3(0.28f, 0.018f, 0.34f), strings, rotation: faceUp);
+            }
+            Prim(PrimitiveType.Cylinder, "Sweet Spot", head, Vector3.zero, new Vector3(0.08f, 0.012f, 0.08f),
+                Mat("Racket Sweet Spot", new Color(1f, 0.85f, 0.25f), unlit: true), rotation: Quaternion.Euler(0f, 0f, 90f));
 
             var racket = racketGo.AddComponent<Racket>();
             Set(racket, "rightHandAnchor", rightHand);
             Set(racket, "leftHandAnchor", leftHand);
             Set(racket, "head", head);
+            if (model)
+            {
+                Set(racket, "headHalfWidth", 0.14f);  // model strings ±0.127 m plus frame
+                Set(racket, "headHalfLength", 0.18f); // model strings ±0.17 m plus frame
+            }
             return racket;
         }
 
@@ -283,6 +302,10 @@ namespace TennisArcade.Editor
             GameObject ball = Prim(PrimitiveType.Sphere, "Ball Template", null, new Vector3(0f, -5f, 0f), Vector3.one * 0.09f,
                 Mat("Ball", new Color(0.85f, 1f, 0.2f)), keepCollider: true, castShadows: false);
             ball.GetComponent<SphereCollider>().sharedMaterial = PhysicsMat();
+            // TennisBall.fbx is a 1 m sphere, so under the 0.09 scale it matches the collider exactly.
+            if (Model("TennisBall", ball.transform, Vector3.zero, Quaternion.identity,
+                    ("JAUNE", Mat("Ball", new Color(0.85f, 1f, 0.2f))), ("BLANC", Mat("Ball Seam", Color.white))))
+                ball.GetComponent<MeshRenderer>().enabled = false;
 
             var body = ball.AddComponent<Rigidbody>();
             body.mass = 0.057f;
@@ -319,24 +342,44 @@ namespace TennisArcade.Editor
             Material white = Mat("Bot White", new Color(0.92f, 0.93f, 0.95f));
             Material orange = Mat("Bot Orange", new Color(1f, 0.55f, 0.15f));
             Material dark = Mat("Bot Dark", new Color(0.1f, 0.11f, 0.13f));
-            Prim(PrimitiveType.Cylinder, "Base", bot, new Vector3(0f, 0.15f, 0f), new Vector3(0.9f, 0.15f, 0.9f), dark, keepCollider: true);
-            Prim(PrimitiveType.Capsule, "Body", bot, new Vector3(0f, 0.85f, 0f), new Vector3(0.7f, 0.55f, 0.6f), white, keepCollider: true);
-            Prim(PrimitiveType.Sphere, "Head", bot, new Vector3(0f, 1.55f, 0f), new Vector3(0.6f, 0.5f, 0.55f), orange);
-            Prim(PrimitiveType.Cube, "Visor", bot, new Vector3(0f, 1.58f, 0.25f), new Vector3(0.46f, 0.18f, 0.06f), dark);
             Material eyeMat = Mat("Bot Eye", new Color(0.2f, 0.9f, 1f), unlit: true);
-            Renderer leftEye = Prim(PrimitiveType.Sphere, "Eye L", bot, new Vector3(-0.1f, 1.58f, 0.29f), Vector3.one * 0.09f, eyeMat).GetComponent<Renderer>();
-            Renderer rightEye = Prim(PrimitiveType.Sphere, "Eye R", bot, new Vector3(0.1f, 1.58f, 0.29f), Vector3.one * 0.09f, eyeMat).GetComponent<Renderer>();
-            Prim(PrimitiveType.Cylinder, "Antenna", bot, new Vector3(0f, 1.9f, 0f), new Vector3(0.02f, 0.12f, 0.02f), dark);
-            Prim(PrimitiveType.Sphere, "Antenna Tip", bot, new Vector3(0f, 2.05f, 0f), Vector3.one * 0.07f, Mat("Bot Red", new Color(1f, 0.25f, 0.25f), unlit: true));
-            GameObject barrel = Prim(PrimitiveType.Cylinder, "Barrel", bot, new Vector3(0f, 1.1f, 0.42f), new Vector3(0.22f, 0.22f, 0.22f), orange, rotation: Quaternion.Euler(90f, 0f, 0f));
             var muzzle = new GameObject("Muzzle").transform;
             muzzle.SetParent(bot, false);
-            muzzle.localPosition = new Vector3(0f, 1.1f, 0.72f);
+            Renderer leftEye, rightEye;
+            Transform barrel;
+
+            // BallBot.fbx: a four-legged turret, feet at origin, 1.7 m tall, barrels toward +Z.
+            GameObject model = Model("BallBot", bot, Vector3.zero, Quaternion.identity,
+                ("Gral_Metal", orange), ("Black", dark), ("Light", Mat("Bot Visor", new Color(0.05f, 0.15f, 0.2f), unlit: true)));
+            if (model)
+            {
+                var body = bot.gameObject.AddComponent<CapsuleCollider>(); // balls that hit the bot bounce off it
+                body.center = new Vector3(0f, 1.1f, 0f);
+                body.radius = 0.55f;
+                body.height = 1.6f;
+                leftEye = Prim(PrimitiveType.Sphere, "Eye L", bot, new Vector3(-0.11f, 1.32f, 0.47f), Vector3.one * 0.12f, eyeMat).GetComponent<Renderer>();
+                rightEye = Prim(PrimitiveType.Sphere, "Eye R", bot, new Vector3(0.11f, 1.32f, 0.47f), Vector3.one * 0.12f, eyeMat).GetComponent<Renderer>();
+                muzzle.localPosition = new Vector3(0f, 1.22f, 1.4f);
+                barrel = model.transform; // the whole turret squashes on each shot
+            }
+            else
+            {
+                Prim(PrimitiveType.Cylinder, "Base", bot, new Vector3(0f, 0.15f, 0f), new Vector3(0.9f, 0.15f, 0.9f), dark, keepCollider: true);
+                Prim(PrimitiveType.Capsule, "Body", bot, new Vector3(0f, 0.85f, 0f), new Vector3(0.7f, 0.55f, 0.6f), white, keepCollider: true);
+                Prim(PrimitiveType.Sphere, "Head", bot, new Vector3(0f, 1.55f, 0f), new Vector3(0.6f, 0.5f, 0.55f), orange);
+                Prim(PrimitiveType.Cube, "Visor", bot, new Vector3(0f, 1.58f, 0.25f), new Vector3(0.46f, 0.18f, 0.06f), dark);
+                leftEye = Prim(PrimitiveType.Sphere, "Eye L", bot, new Vector3(-0.1f, 1.58f, 0.29f), Vector3.one * 0.09f, eyeMat).GetComponent<Renderer>();
+                rightEye = Prim(PrimitiveType.Sphere, "Eye R", bot, new Vector3(0.1f, 1.58f, 0.29f), Vector3.one * 0.09f, eyeMat).GetComponent<Renderer>();
+                Prim(PrimitiveType.Cylinder, "Antenna", bot, new Vector3(0f, 1.9f, 0f), new Vector3(0.02f, 0.12f, 0.02f), dark);
+                Prim(PrimitiveType.Sphere, "Antenna Tip", bot, new Vector3(0f, 2.05f, 0f), Vector3.one * 0.07f, Mat("Bot Red", new Color(1f, 0.25f, 0.25f), unlit: true));
+                barrel = Prim(PrimitiveType.Cylinder, "Barrel", bot, new Vector3(0f, 1.1f, 0.42f), new Vector3(0.22f, 0.22f, 0.22f), orange, rotation: Quaternion.Euler(90f, 0f, 0f)).transform;
+                muzzle.localPosition = new Vector3(0f, 1.1f, 0.72f);
+            }
 
             var machine = bot.gameObject.AddComponent<BallMachine>();
             Set(machine, "ballTemplate", ballTemplate);
             Set(machine, "muzzle", muzzle);
-            Set(machine, "barrel", barrel.transform);
+            Set(machine, "barrel", barrel);
             Set(machine, "eyes", new[] { leftEye, rightEye });
             Set(machine, "playerHead", head);
             Set(machine, "racket", racket);
@@ -628,6 +671,32 @@ namespace TennisArcade.Editor
         }
 
         // ---------------------------------------------------------------- helpers
+
+        /// <summary>
+        /// Places Assets/_Project/Models/{name}.fbx (Sketchfab models prepared in Blender) and swaps its imported
+        /// materials for project URP materials by name prefix. Returns null when the file is missing, so the
+        /// caller falls back to primitives.
+        /// </summary>
+        private static GameObject Model(string name, Transform parent, Vector3 localPos, Quaternion localRot,
+            params (string prefix, Material material)[] remap)
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"{Root}/Models/{name}.fbx");
+            if (!asset) return null;
+            var go = (GameObject)PrefabUtility.InstantiatePrefab(asset);
+            go.name = $"{name} Model";
+            go.transform.SetParent(parent, false);
+            go.transform.SetLocalPositionAndRotation(localPos, localRot);
+            foreach (Renderer renderer in go.GetComponentsInChildren<Renderer>())
+            {
+                Material[] mats = renderer.sharedMaterials;
+                for (int i = 0; i < mats.Length; i++)
+                    foreach (var (prefix, material) in remap)
+                        if (mats[i] && mats[i].name.StartsWith(prefix)) mats[i] = material;
+                renderer.sharedMaterials = mats;
+                Debug.Log($"[TennisArcade] model {name}: bounds {renderer.bounds.size} centre {renderer.bounds.center - parent.position}");
+            }
+            return go;
+        }
 
         private static GameObject Prim(PrimitiveType type, string name, Transform parent, Vector3 localPos, Vector3 scale, Material mat,
             bool keepCollider = false, bool castShadows = true, Quaternion? rotation = null)
