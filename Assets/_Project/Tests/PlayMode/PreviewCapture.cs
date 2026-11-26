@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using NUnit.Framework;
 using Unity.Collections;
 using UnityEngine;
@@ -18,7 +19,8 @@ namespace TennisArcade.Capture
     public class PreviewCapture
     {
         private const int Fps = 30;
-        private const float Seconds = 26f;
+        private const float Seconds = 36f;
+        private const float RoundSeconds = 20f; // shortened round so the preview shows the full end sequence
 
         [UnityTest]
         public IEnumerator CaptureNormalRound()
@@ -53,13 +55,19 @@ namespace TennisArcade.Capture
             var frame = new Texture2D(1280, 720, TextureFormat.RGB24, false);
             Camera wide = MakeCamera("Capture Wide", new Vector3(0f, 3.2f, -17.5f), new Vector3(0f, 0.8f, 2f), 55f, rt);
             Camera shoulder = MakeCamera("Capture Shoulder", new Vector3(-0.9f, 2.0f, -14.6f), new Vector3(0.4f, 0.9f, -3f), 62f, rt);
+            Camera results = MakeCamera("Capture Results", new Vector3(0f, 1.75f, -13.3f), new Vector3(0f, 1.85f, -10f), 60f, rt);
 
             yield return null;
+            var game = UnityEngine.Object.FindAnyObjectByType<GameManager>();
+            int savedCourt = PlayerPrefs.GetInt("court", 0);
+            game.CycleCourt(); // Hard → Clay, to show the surface change and clay dust
             TennisBall.Resolved += (ball, outcome) =>
                 Debug.Log($"[Capture] {outcome.Kind} at {outcome.Position} points={outcome.BasePoints} target={(outcome.Target ? outcome.Target.name : "-")}");
             player.Racket.BallHit += (ball, contact, speed, sweet) =>
                 Debug.Log($"[Capture] hit at {contact} swing={speed:F1} out={ball.Body.linearVelocity} sweet={sweet} assist={player.Racket.AimAssist} provider={player.Racket.AssistPointProvider != null}");
-            UnityEngine.Object.FindAnyObjectByType<GameManager>().StartGame(1);
+            game.StartGame(1);
+            FieldInfo roundEnd = typeof(GameManager).GetField("_roundEndsAt", BindingFlags.Instance | BindingFlags.NonPublic);
+            bool shortened = false;
             int channels = AudioSettings.speakerMode == AudioSpeakerMode.Mono ? 1 : 2;
             var audio = new List<float>();
             AudioRenderer.Start(); // offline audio capture, locked to captureFramerate
@@ -74,7 +82,13 @@ namespace TennisArcade.Capture
                     AudioRenderer.Render(chunk);
                     audio.AddRange(chunk);
                 }
-                Camera cam = i < 3 * Fps || i > total - 2 * Fps ? wide : shoulder;
+                if (!shortened && game.Current == GameManager.State.Playing)
+                {
+                    roundEnd.SetValue(game, Time.time + RoundSeconds);
+                    shortened = true;
+                }
+                Camera cam = game.Current is GameManager.State.Ending or GameManager.State.Results ? results
+                    : i < 3 * Fps ? wide : shoulder;
                 cam.Render();
                 RenderTexture.active = rt;
                 frame.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
@@ -85,6 +99,7 @@ namespace TennisArcade.Capture
 
             AudioRenderer.Stop();
             Time.captureFramerate = 0;
+            PlayerPrefs.SetInt("court", savedCourt);
             WriteWav(Path.Combine(dir, "audio.wav"), audio, channels, AudioSettings.outputSampleRate);
             Debug.Log($"[TennisArcade] Preview frames + audio.wav written to {dir} ({audio.Count / channels} sample frames)");
         }

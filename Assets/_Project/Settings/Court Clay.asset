@@ -1,0 +1,20 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f7317ee9554e4ca46b4328af6a099214, type: 3}
+  m_Name: Court Clay
+  m_EditorClassIdentifier: TennisArcade::TennisArcade.CourtSurface
+  displayName: Clay
+  courtColor: {r: 0.76, g: 0.38, b: 0.22, a: 1}
+  apronColor: {r: 0.68, g: 0.33, b: 0.2, a: 1}
+  restitution: 0.82
+  friction: 0.72
+  dustColor: {r: 0.72, g: 0.42, b: 0.28, a: 1}

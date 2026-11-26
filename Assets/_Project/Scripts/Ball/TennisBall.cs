@@ -54,6 +54,7 @@ namespace TennisArcade
             _feedback = feedback;
             _missZ = missZ;
             _bouncesWhileServed = 0;
+            Claimed = false;
             State = Phase.Served;
 
             transform.position = position;
@@ -67,6 +68,8 @@ namespace TennisArcade
         }
 
         public static readonly Color NormalTrail = new(0.85f, 1f, 0.35f);
+        private const float RollingDrag = 1.5f;
+        private const float ClaimedTimeout = 6f;
 
         public bool CanBeHit => State == Phase.Served;
 
@@ -80,7 +83,20 @@ namespace TennisArcade
             PreviousPosition = position;
         }
 
-        public void Despawn() => gameObject.SetActive(false);
+        public void Despawn()
+        {
+            Claimed = false;
+            gameObject.SetActive(false);
+        }
+
+        /// <summary>A ball kid is on the way: stay on court (up to a timeout) so it can be picked up.</summary>
+        public bool Claimed { get; set; }
+
+        public void SetBounce(float newRestitution, float newFriction)
+        {
+            restitution = newRestitution;
+            bounceFriction = newFriction;
+        }
 
         /// <summary>Tints the trail (needs a vertex-colour material); used to show a hot streak.</summary>
         public void SetTrailColor(Color color)
@@ -103,10 +119,19 @@ namespace TennisArcade
                 OnBounce(pos, -vel.y);
             }
 
+            // Rolling on the ground: bleed off horizontal speed so dead balls come to rest for the ball kids.
+            if (pos.y <= radius + 0.002f && Mathf.Abs(Body.linearVelocity.y) < 0.6f)
+            {
+                Vector3 v = Body.linearVelocity;
+                float keep = Mathf.Clamp01(1f - RollingDrag * Time.fixedDeltaTime);
+                Body.linearVelocity = new Vector3(v.x * keep, 0f, v.z * keep);
+            }
+
             if (State == Phase.Served && pos.z < _missZ)
                 Resolve(ShotKind.Missed, 0, null, pos);
 
-            if (State == Phase.Resolved && Time.time > _resolvedAt + despawnDelay)
+            float stayFor = Claimed ? ClaimedTimeout : despawnDelay;
+            if (State == Phase.Resolved && Time.time > _resolvedAt + stayFor)
                 Despawn();
             else if (pos.y < -2f || Mathf.Abs(pos.z) > 40f || Mathf.Abs(pos.x) > 40f)
             {

@@ -33,8 +33,9 @@ namespace TennisArcade.Editor
             DifficultySettings[] difficulties = CreateDifficulties();
 
             BuildLighting();
-            BuildCourt();
+            (Renderer courtRenderer, Renderer apronRenderer) = BuildCourt();
             Crowd crowd = BuildStadium();
+            BuildBallKids();
             var music = new GameObject("Music").AddComponent<MusicDirector>();
             (Transform head, Transform rightHand, Transform leftHand) = BuildRig();
             Racket racket = BuildRacket(rightHand, leftHand);
@@ -42,12 +43,17 @@ namespace TennisArcade.Editor
             TargetManager targets = BuildTargets();
             TennisBall ballTemplate = BuildBallTemplate();
             BallMachine machine = BuildBallBot(ballTemplate, head, racket, targets, feedback);
-            (Hud hud, TMP_Text highScores) = BuildHud();
+            (Hud hud, TMP_Text highScores, Transform scoreAnchor) = BuildHud();
+            Set(feedback, "scoreTarget", scoreAnchor);
 
             var game = new GameObject("Game").AddComponent<GameManager>();
-            (GameObject menu, HitButton handButton) = BuildMenu(game, racket, feedback, highScores);
+            (GameObject menu, HitButton handButton, HitButton courtButton) = BuildMenu(game, racket, feedback, highScores);
             GameObject results = BuildResults(game, racket, feedback);
 
+            Set(game, "surfaces", CreateSurfaces());
+            Set(game, "courtRenderer", courtRenderer);
+            Set(game, "apronRenderer", apronRenderer);
+            Set(game, "courtButton", courtButton);
             Set(hud, "highScoreText", highScores);
             Set(game, "difficulties", difficulties);
             Set(game, "machine", machine);
@@ -106,12 +112,12 @@ namespace TennisArcade.Editor
             RenderSettings.sun = sun;
         }
 
-        private static void BuildCourt()
+        private static (Renderer court, Renderer apron) BuildCourt()
         {
             Transform env = new GameObject("Environment").transform;
             Prim(PrimitiveType.Plane, "Ground", env, new Vector3(0f, -0.012f, 0f), new Vector3(10f, 1f, 10f), Mat("Ground", new Color(0.16f, 0.34f, 0.22f)));
-            Prim(PrimitiveType.Cube, "Apron", env, new Vector3(0f, -0.006f, 0f), new Vector3(18f, 0.01f, 36f), Mat("Apron", new Color(0.18f, 0.42f, 0.36f)));
-            Prim(PrimitiveType.Cube, "Court", env, new Vector3(0f, -0.004f, 0f), new Vector3(2f * Court.DoublesHalfWidth, 0.01f, 2f * Court.HalfLength), Mat("Court", new Color(0.16f, 0.34f, 0.62f)));
+            GameObject apron = Prim(PrimitiveType.Cube, "Apron", env, new Vector3(0f, -0.006f, 0f), new Vector3(18f, 0.01f, 36f), Mat("Apron", new Color(0.18f, 0.42f, 0.36f)));
+            GameObject court = Prim(PrimitiveType.Cube, "Court", env, new Vector3(0f, -0.004f, 0f), new Vector3(2f * Court.DoublesHalfWidth, 0.01f, 2f * Court.HalfLength), Mat("Court", new Color(0.16f, 0.34f, 0.62f)));
 
             Material line = Mat("Line", Color.white, unlit: true);
             const float w = 0.05f, y = 0.003f, h = 0.004f;
@@ -152,6 +158,55 @@ namespace TennisArcade.Editor
 
             // Player spot marker so people know where to stand.
             Prim(PrimitiveType.Cylinder, "Stand Here", env, new Vector3(0f, 0.004f, PlayerZ), new Vector3(0.6f, 0.002f, 0.6f), Mat("Stand Marker", new Color(1f, 0.85f, 0.25f), unlit: true));
+            return (court.GetComponent<Renderer>(), apron.GetComponent<Renderer>());
+        }
+
+        /// <summary>Two ball kids crouched beside the net posts, one per half of the court width.</summary>
+        private static void BuildBallKids()
+        {
+            Material shirt = Mat("Ball Kid Shirt", new Color(0.35f, 0.3f, 0.85f));
+            Material cap = Mat("Ball Kid Cap", new Color(1f, 0.55f, 0.15f));
+            Material skin = Mat("Ball Kid Skin", new Color(0.85f, 0.65f, 0.5f));
+            foreach (float side in new[] { -1f, 1f })
+            {
+                var kid = new GameObject(side < 0 ? "Ball Kid L" : "Ball Kid R");
+                kid.transform.SetPositionAndRotation(new Vector3(side * 7.2f, 0f, 0.4f), Quaternion.LookRotation(new Vector3(-side, 0f, 0f)));
+                Transform body = new GameObject("Body").transform;
+                body.SetParent(kid.transform, false);
+                Prim(PrimitiveType.Capsule, "Torso", body, new Vector3(0f, 0.5f, 0f), new Vector3(0.34f, 0.45f, 0.3f), shirt);
+                Prim(PrimitiveType.Sphere, "Head", body, new Vector3(0f, 1.08f, 0f), Vector3.one * 0.24f, skin);
+                Prim(PrimitiveType.Cylinder, "Cap", body, new Vector3(0f, 1.18f, 0f), new Vector3(0.25f, 0.04f, 0.25f), cap);
+                Prim(PrimitiveType.Cube, "Visor", body, new Vector3(0f, 1.16f, 0.15f), new Vector3(0.2f, 0.02f, 0.12f), cap);
+                var ballKid = kid.AddComponent<BallKid>();
+                Set(ballKid, "side", side);
+                Set(ballKid, "body", body);
+            }
+        }
+
+        private static CourtSurface[] CreateSurfaces() => new[]
+        {
+            Surface("Hard", new Color(0.16f, 0.34f, 0.62f), new Color(0.18f, 0.42f, 0.36f), 0.75f, 0.85f, Color.clear),
+            Surface("Clay", new Color(0.76f, 0.38f, 0.22f), new Color(0.68f, 0.33f, 0.2f), 0.82f, 0.72f, new Color(0.72f, 0.42f, 0.28f)),
+            Surface("Grass", new Color(0.33f, 0.62f, 0.3f), new Color(0.27f, 0.52f, 0.25f), 0.70f, 0.92f, Color.clear),
+        };
+
+        private static CourtSurface Surface(string name, Color court, Color apron, float restitution, float friction, Color dust)
+        {
+            string path = $"{Root}/Settings/Court {name}.asset";
+            var s = AssetDatabase.LoadAssetAtPath<CourtSurface>(path);
+            if (!s)
+            {
+                s = ScriptableObject.CreateInstance<CourtSurface>();
+                AssetDatabase.CreateAsset(s, path);
+            }
+            s.displayName = name;
+            s.courtColor = court;
+            s.apronColor = apron;
+            s.restitution = restitution;
+            s.friction = friction;
+            s.dustColor = dust;
+            EditorUtility.SetDirty(s);
+            return s;
         }
 
         /// <summary>Tiered stands with a bouncing crowd, floodlight towers, banners and the title board.</summary>
@@ -285,7 +340,23 @@ namespace TennisArcade.Editor
             Prim(PrimitiveType.Cylinder, "Sweet Spot", head, Vector3.zero, new Vector3(0.08f, 0.012f, 0.08f),
                 Mat("Racket Sweet Spot", new Color(1f, 0.85f, 0.25f), unlit: true), rotation: Quaternion.Euler(0f, 0f, 90f));
 
+            // Swing trail from the tip of the head; Racket turns emission on only during fast swings.
+            var trailGo = new GameObject("Swing Trail");
+            trailGo.transform.SetParent(head, false);
+            trailGo.transform.localPosition = new Vector3(0f, 0f, 0.17f);
+            var trail = trailGo.AddComponent<TrailRenderer>();
+            trail.time = 0.16f;
+            trail.startWidth = 0.14f;
+            trail.endWidth = 0f;
+            trail.minVertexDistance = 0.02f;
+            trail.emitting = false;
+            trail.shadowCastingMode = ShadowCastingMode.Off;
+            trail.sharedMaterial = ParticleMat("Swing Trail Vertex");
+            trail.startColor = new Color(0.75f, 0.95f, 1f, 1f);
+            trail.endColor = new Color(0.3f, 0.6f, 1f, 0f);
+
             var racket = racketGo.AddComponent<Racket>();
+            Set(racket, "swingTrail", trail);
             Set(racket, "rightHandAnchor", rightHand);
             Set(racket, "leftHandAnchor", leftHand);
             Set(racket, "head", head);
@@ -459,7 +530,10 @@ namespace TennisArcade.Editor
             Material particle = ParticleMat();
             Mesh cube = Resources.GetBuiltinResource<Mesh>("Cube.fbx");
             ParticleSystem burst = Particles("Target Burst", root, particle, cube, 2.5f, 6f, 0.09f, 0.9f, 0.8f);
-            ParticleSystem sparks = Particles("Hit Sparks", root, particle, cube, 1f, 3f, 0.025f, 0.35f, 0.2f);
+            ParticleSystem sparks = Particles("Hit Sparks", root, particle, cube, 1.5f, 4.5f, 0.03f, 0.4f, 0.2f);
+            ParticleSystem dust = Particles("Clay Dust", root, particle, cube, 0.3f, 1.2f, 0.07f, 0.7f, -0.05f);
+            GameObject flash = Prim(PrimitiveType.Sphere, "Impact Flash", root, Vector3.zero, Vector3.one, Mat("Flash", Color.white, unlit: true), castShadows: false);
+            flash.SetActive(false);
 
             TextMeshPro popup = Text("Popup Template", root, Vector3.zero, "+10", 3f, Color.white, 4f, 1f);
             popup.outlineWidth = 0.2f;
@@ -470,12 +544,14 @@ namespace TennisArcade.Editor
             var hub = root.gameObject.AddComponent<FeedbackHub>();
             Set(hub, "burst", burst);
             Set(hub, "sparks", sparks);
+            Set(hub, "dust", dust);
+            Set(hub, "flashTemplate", flash.GetComponent<Renderer>());
             Set(hub, "popupTemplate", popupComponent);
             Set(hub, "viewer", head);
             return hub;
         }
 
-        private static (Hud hud, TMP_Text highScores) BuildHud()
+        private static (Hud hud, TMP_Text highScores, Transform scoreAnchor) BuildHud()
         {
             var hud = new GameObject("Hud").AddComponent<Hud>();
             Transform board = new GameObject("Scoreboard").transform;
@@ -495,6 +571,19 @@ namespace TennisArcade.Editor
             results.textWrappingMode = TextWrappingModes.Normal;
             results.gameObject.SetActive(false);
 
+            // Three result "stars" (spinning gems) in the gap the results text leaves under the score.
+            Material gem = Mat("Star", Color.white, unlit: true);
+            var stars = new Renderer[3];
+            for (int i = 0; i < stars.Length; i++)
+                stars[i] = Prim(PrimitiveType.Cube, $"Star {i + 1}", hud.transform, new Vector3(-0.32f + 0.32f * i, 1.86f, PlayerZ + 2.58f),
+                    Vector3.one * 0.13f, gem, castShadows: false, rotation: Quaternion.Euler(0f, 0f, 45f)).GetComponent<Renderer>();
+            Set(hud, "stars", stars);
+            // Dark backing card so the far scoreboard never shows through the results text.
+            GameObject panel = Prim(PrimitiveType.Cube, "Results Panel", hud.transform, new Vector3(0f, 1.92f, PlayerZ + 2.7f),
+                new Vector3(2.4f, 1.3f, 0.04f), Mat("Results Panel", new Color(0.04f, 0.06f, 0.14f)), castShadows: false);
+            panel.SetActive(false);
+            Set(hud, "resultsPanel", panel);
+
             Set(hud, "scoreboard", board.gameObject);
             Set(hud, "scoreText", score);
             Set(hud, "timeText", time);
@@ -504,10 +593,10 @@ namespace TennisArcade.Editor
             board.gameObject.SetActive(false);
 
             TextMeshPro highScores = Text("High Scores", null, new Vector3(0f, 1.5f, PlayerZ + 2.4f), "", 0.8f, new Color(0.8f, 0.9f, 1f), 4f, 0.4f);
-            return (hud, highScores);
+            return (hud, highScores, score.transform);
         }
 
-        private static (GameObject menu, HitButton handButton) BuildMenu(GameManager game, Racket racket, FeedbackHub feedback, TMP_Text highScores)
+        private static (GameObject menu, HitButton handButton, HitButton courtButton) BuildMenu(GameManager game, Racket racket, FeedbackHub feedback, TMP_Text highScores)
         {
             var menu = new GameObject("Menu");
             menu.transform.position = new Vector3(0f, 0f, PlayerZ);
@@ -529,7 +618,9 @@ namespace TennisArcade.Editor
 
             HitButton hand = Button("Hand", menu.transform, new Vector3(0.95f, 1.0f, 0.55f), "RIGHT\nHAND", new Color(0.6f, 0.65f, 0.75f), racket, feedback);
             UnityEventTools.AddPersistentListener(hand.onPressed, game.ToggleHand);
-            return (menu, hand);
+            HitButton court = Button("Court", menu.transform, new Vector3(-0.95f, 1.0f, 0.55f), "COURT\nHARD", new Color(0.85f, 0.6f, 0.4f), racket, feedback);
+            UnityEventTools.AddPersistentListener(court.onPressed, game.CycleCourt);
+            return (menu, hand, court);
         }
 
         private static GameObject BuildResults(GameManager game, Racket racket, FeedbackHub feedback)
@@ -566,14 +657,14 @@ namespace TennisArcade.Editor
         {
             return new[]
             {
-                Difficulty("Easy", new Color(0.4f, 0.95f, 0.45f), 3.0f, new Vector2(1.25f, 1.4f), 0f, 0.1f, 1f, 0.6f, 1, false),
-                Difficulty("Normal", new Color(1f, 0.8f, 0.2f), 2.4f, new Vector2(1.0f, 1.15f), 0.25f, 0.2f, 2f, 0.35f, 2, false),
-                Difficulty("Hard", new Color(1f, 0.35f, 0.3f), 1.9f, new Vector2(0.8f, 0.95f), 0.5f, 0.3f, 3f, 0.15f, 3, true),
+                Difficulty("Easy", new Color(0.4f, 0.95f, 0.45f), 3.0f, new Vector2(1.25f, 1.4f), 0f, 0.1f, 1f, 0.6f, 1, false, new[] { 120, 280, 450 }),
+                Difficulty("Normal", new Color(1f, 0.8f, 0.2f), 2.4f, new Vector2(1.0f, 1.15f), 0.25f, 0.2f, 2f, 0.35f, 2, false, new[] { 150, 350, 600 }),
+                Difficulty("Hard", new Color(1f, 0.35f, 0.3f), 1.9f, new Vector2(0.8f, 0.95f), 0.5f, 0.3f, 3f, 0.15f, 3, true, new[] { 200, 450, 800 }),
             };
         }
 
         private static DifficultySettings Difficulty(string name, Color color, float interval, Vector2 preBounce, float backhand,
-            float jitter, float slide, float assist, int orbs, bool moving)
+            float jitter, float slide, float assist, int orbs, bool moving, int[] stars)
         {
             string path = $"{Root}/Settings/Difficulty {name}.asset";
             var d = AssetDatabase.LoadAssetAtPath<DifficultySettings>(path);
@@ -593,6 +684,7 @@ namespace TennisArcade.Editor
             d.aimAssist = assist;
             d.floatingTargets = orbs;
             d.movingTargets = moving;
+            d.starScores = stars;
             EditorUtility.SetDirty(d);
             return d;
         }

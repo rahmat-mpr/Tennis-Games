@@ -21,5 +21,6 @@ MonoBehaviour:
   sideJitter: 0.1
   robotSlideRange: 1
   aimAssist: 0.6
+  starScores: 7800000018010000c2010000
   floatingTargets: 1
   movingTargets: 0

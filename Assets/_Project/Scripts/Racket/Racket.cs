@@ -32,8 +32,20 @@ namespace TennisArcade
         [SerializeField] private float minReturnSpeed = 9f;
         [SerializeField] private float maxReturnSpeed = 32f;
 
+        [Header("Swing feedback")]
+        [SerializeField] private TrailRenderer swingTrail;
+        [SerializeField] private float trailMinSpeed = 2.5f;
+        [SerializeField] private float swingSoundSpeed = 4f;
+        [SerializeField] private float swingSoundCooldown = 0.4f;
+
         /// <summary>Raised on every hit: ball, contact point, swing speed at contact, sweet spot.</summary>
         public event Action<TennisBall, Vector3, float, bool> BallHit;
+
+        /// <summary>Raised once per fast swing (for the whoosh), with the head speed.</summary>
+        public event Action<float> Swung;
+
+        private float _swingReadyAt;
+        private bool _wasFast;
 
         /// <summary>Given the physics landing point, returns a point to steer toward, or null for no help.</summary>
         public Func<Vector3, Vector3?> AssistPointProvider { get; set; }
@@ -69,6 +81,7 @@ namespace TennisArcade
 
             float dt = Time.fixedDeltaTime;
             HeadSpeed = (current.position - _previousPose.position).magnitude / dt;
+            UpdateSwingFeedback();
 
             for (int i = TennisBall.Active.Count - 1; i >= 0; i--)
                 TryHit(TennisBall.Active[i], _previousPose, current, dt);
@@ -122,6 +135,18 @@ namespace TennisArcade
             float swingSpeed = racketVelocity.magnitude;
             XRInput.Haptic(HandNode, Mathf.Lerp(0.35f, 1f, swingSpeed / 12f), sweet ? 0.09f : 0.06f);
             BallHit?.Invoke(ball, contactPosition, swingSpeed, sweet);
+        }
+
+        private void UpdateSwingFeedback()
+        {
+            if (swingTrail) swingTrail.emitting = HeadSpeed > trailMinSpeed;
+            bool fast = HeadSpeed > swingSoundSpeed;
+            if (fast && !_wasFast && Time.time >= _swingReadyAt)
+            {
+                _swingReadyAt = Time.time + swingSoundCooldown;
+                Swung?.Invoke(HeadSpeed);
+            }
+            _wasFast = fast;
         }
 
         private static Vector3 ToLocal(Pose pose, Vector3 world) => Quaternion.Inverse(pose.rotation) * (world - pose.position);

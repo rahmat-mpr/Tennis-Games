@@ -6,10 +6,10 @@ using UnityEngine.XR;
 
 namespace TennisArcade
 {
-    /// <summary>Round flow: Menu → Countdown → Playing → Results. Owns the score and reacts to ball outcomes.</summary>
+    /// <summary>Round flow: Menu → Countdown → Playing → Ending → Results. Owns the score and reacts to ball outcomes.</summary>
     public class GameManager : MonoBehaviour
     {
-        public enum State { Menu, Countdown, Playing, Results }
+        public enum State { Menu, Countdown, Playing, Ending, Results }
 
         [SerializeField] private DifficultySettings[] difficulties;
         [SerializeField] private BallMachine machine;
@@ -23,6 +23,17 @@ namespace TennisArcade
         [SerializeField] private MusicDirector music;
         [SerializeField] private Crowd crowd;
         [SerializeField] private float goldenDuration = 8f;
+        [Tooltip("Master gain (-4.4 dB) so music, crowd and SFX together keep about 1 dB of peak headroom.")]
+        [SerializeField, Range(0f, 1f)] private float masterVolume = 0.6f;
+
+        [Header("Court surfaces")]
+        [SerializeField] private CourtSurface[] surfaces;
+        [SerializeField] private Renderer courtRenderer;
+        [SerializeField] private Renderer apronRenderer;
+        [SerializeField] private HitButton courtButton;
+
+        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        private int _surfaceIndex;
 
         private const float FinaleSeconds = 10f;
         private static readonly Color Gold = new(1f, 0.82f, 0.2f);
@@ -46,20 +57,47 @@ namespace TennisArcade
         {
             TennisBall.Resolved += OnBallResolved;
             racket.BallHit += OnBallHit;
+            racket.Swung += OnSwung;
         }
 
         private void OnDisable()
         {
             TennisBall.Resolved -= OnBallResolved;
             racket.BallHit -= OnBallHit;
+            racket.Swung -= OnSwung;
         }
 
         private void Start()
         {
+            AudioListener.volume = masterVolume;
             racket.AssistPointProvider = targets.GetAssistPoint;
             racket.SetLeftHanded(PlayerPrefs.GetInt("lefty", 0) == 1);
             RefreshHandLabel();
+            ApplySurface(PlayerPrefs.GetInt("court", 0));
             GoToMenu();
+        }
+
+        public void CycleCourt() => ApplySurface(_surfaceIndex + 1);
+
+        private void ApplySurface(int index)
+        {
+            if (surfaces == null || surfaces.Length == 0) return;
+            _surfaceIndex = (index % surfaces.Length + surfaces.Length) % surfaces.Length;
+            CourtSurface surface = surfaces[_surfaceIndex];
+            PlayerPrefs.SetInt("court", _surfaceIndex);
+            machine.SetSurface(surface);
+            feedback.DustColor = surface.dustColor;
+            Tint(courtRenderer, surface.courtColor);
+            Tint(apronRenderer, surface.apronColor);
+            if (courtButton) courtButton.SetLabel($"COURT\n{surface.displayName.ToUpperInvariant()}");
+        }
+
+        private static void Tint(Renderer renderer, Color color)
+        {
+            if (!renderer) return;
+            var block = new MaterialPropertyBlock();
+            block.SetColor(BaseColorId, color);
+            renderer.SetPropertyBlock(block);
         }
 
         // ---- Menu button targets (wired as persistent UnityEvents by the scene builder) ----
@@ -84,6 +122,7 @@ namespace TennisArcade
             resultsRoot.SetActive(false);
             hud.ShowScoreboard(false);
             hud.ShowResults("");
+            hud.ShowStars(false);
             hud.SetHighScores(HighScoreSummary());
             music.SetMood(MusicDirector.Mood.Menu);
             crowd.SetBuzz(0.7f);
@@ -104,6 +143,7 @@ namespace TennisArcade
             menuRoot.SetActive(false);
             resultsRoot.SetActive(false);
             hud.ShowResults("");
+            hud.ShowStars(false);
             _score.Reset();
             _goldenUntil = 0f;
             hud.ShowScoreboard(true);
@@ -131,29 +171,69 @@ namespace TennisArcade
             machine.Begin(_difficulty);
         }
 
-        private void EndRound()
+        /// <summary>
+        /// End-of-round beat: whistle and "TIME!", the last ball in the air still counts, then the score
+        /// counts up, stars pop one by one, and only then do Retry / Menu appear.
+        /// </summary>
+        private IEnumerator EndRoundSequence()
         {
+            Current = State.Ending;
+            machine.StopServing();
+            hud.SetTime(0f);
+            hud.SetCombo(0, 1, false);
+            hud.Flash("TIME!", Color.white, 1.4f);
+            feedback.Whistle();
+            crowd.Cheer(0.8f);
+            music.SetMood(MusicDirector.Mood.Results);
+
+            float giveUpAt = Time.time + 3f;
+            while (machine.AnyBallInPlay() && Time.time < giveUpAt) yield return null;
+            yield return new WaitForSeconds(0.8f); // let the last "+N" land on the board
+
             Current = State.Results;
             machine.End();
             targets.End();
-            feedback.Fanfare();
-            music.SetMood(MusicDirector.Mood.Results);
-            music.Duck(1.5f);
-            crowd.Cheer(1f);
-            crowd.SetBuzz(0.8f);
 
             string key = HighScoreKey(_difficultyIndex);
             int best = PlayerPrefs.GetInt(key, 0);
             bool record = _score.Score > best;
             if (record) PlayerPrefs.SetInt(key, _score.Score);
+            int earned = 0;
+            foreach (int needed in _difficulty.starScores)
+                if (_score.Score >= needed) earned++;
 
-            hud.ShowResults(
-                $"{_difficulty.displayName.ToUpperInvariant()}\n" +
-                $"<size=150%>{_score.Score:N0}</size>\n" +
-                (record ? "<color=#FFD233>NEW BEST!</color>\n" : $"best {Mathf.Max(best, _score.Score):N0}\n") +
-                $"accuracy {_score.Accuracy:P0}   best combo {_score.BestCombo}");
+            hud.ShowStars(true);
+            const float countTime = 1.6f;
+            int nextStar = 0;
+            for (float t = 0f; t < countTime; t += Time.deltaTime)
+            {
+                int shown = Mathf.RoundToInt(_score.Score * Mathf.SmoothStep(0f, 1f, t / countTime));
+                hud.ShowResults(ResultsText(shown, "", ""));
+                while (nextStar < earned && shown >= _difficulty.starScores[nextStar])
+                {
+                    hud.LightStar(nextStar);
+                    feedback.Stinger(1f + 0.15f * nextStar);
+                    nextStar++;
+                }
+                yield return null;
+            }
+            for (; nextStar < earned; nextStar++) hud.LightStar(nextStar);
+
+            string bestLine = record ? "<color=#FFD233>NEW BEST!</color>" : $"best {Mathf.Max(best, _score.Score):N0}";
+            hud.ShowResults(ResultsText(_score.Score, bestLine, $"accuracy {_score.Accuracy:P0}   best combo {_score.BestCombo}"));
+            feedback.Fanfare();
+            music.Duck(1.5f);
+            crowd.Cheer(record || earned == 3 ? 1f : 0.6f);
+            crowd.SetBuzz(0.8f);
+            machine.React(record || earned >= 2);
+
+            yield return new WaitForSeconds(0.6f);
             resultsRoot.SetActive(true);
         }
+
+        private string ResultsText(int score, string bestLine, string stats) =>
+            $"{_difficulty.displayName.ToUpperInvariant()}  ·  {surfaces[_surfaceIndex].displayName.ToUpperInvariant()} COURT\n" +
+            $"<size=150%>{score:N0}</size>\n\n\n{bestLine}\n{stats}";
 
         private void Update()
         {
@@ -175,7 +255,7 @@ namespace TennisArcade
             hud.SetTime(left);
             hud.SetCombo(_score.Combo, _score.Multiplier, GoldenActive);
             UpdateIntensity(left);
-            if (left <= 0f) EndRound();
+            if (left <= 0f) StartCoroutine(EndRoundSequence());
         }
 
         /// <summary>Music layers, crowd buzz and a ticking clock rise with the combo and the final seconds.</summary>
@@ -211,9 +291,11 @@ namespace TennisArcade
             else if (_score.Combo >= ScoreKeeper.ShotsPerMultiplierStep) ball.SetTrailColor(HotTrail);
         }
 
+        private void OnSwung(float speed) => feedback.Swing(racket.HeadPosition, speed);
+
         private void OnBallResolved(TennisBall ball, ShotOutcome outcome)
         {
-            if (Current != State.Playing) return;
+            if (Current != State.Playing && Current != State.Ending) return; // a ball still flying at "TIME!" counts
 
             if (outcome.Kind != ShotKind.In)
             {
@@ -238,9 +320,13 @@ namespace TennisArcade
 
             int points = _score.RegisterIn(outcome.BasePoints, GoldenActive);
             Color color = target ? target.Color : Color.white;
-            feedback.Score(outcome.Position, points, color, target, golden);
+            // The board ticks when the flying "+N" lands, not before.
+            feedback.Score(outcome.Position, points, color, target, golden, () =>
+            {
+                hud.SetScore(_score.Score);
+                hud.PulseScore();
+            });
             if (target) targets.OnTargetHit(target);
-            hud.SetScore(_score.Score);
 
             machine.React(true);
             if (target) crowd.Cheer(golden || target.Points >= 50 ? 1f : 0.6f);

@@ -81,6 +81,75 @@ namespace TennisArcade
 
         private static float Decay(float t, float rate) => Mathf.Exp(-rate * t);
 
+        // ---- Player ----
+
+        /// <summary>Racket cutting the air: noise through a band that sweeps up and back down.</summary>
+        public static AudioClip Whoosh()
+        {
+            float lp = 0f, lp2 = 0f;
+            const float length = 0.28f;
+            return Make("sfx_whoosh", length, (t, i) =>
+            {
+                float k = t / length;
+                float cutoff = 0.04f + 0.25f * Mathf.Sin(Mathf.PI * k); // filter opens mid-swing
+                lp += cutoff * (Noise(i) - lp);
+                lp2 += 0.02f * (lp - lp2);
+                return (lp - lp2) * Mathf.Sin(Mathf.PI * k) * 1.4f;
+            });
+        }
+
+        /// <summary>
+        /// Effort grunt ("hah!" / "akh!"): a falling glottal buzz through two vowel formants plus breath.
+        /// pitch &gt; 1 gives a higher voice, so a few variants avoid the machine-gun repeat.
+        /// </summary>
+        public static AudioClip Grunt(float pitch, float vowelShift)
+        {
+            var f1 = new Resonator(750f * vowelShift, 0.985f);
+            var f2 = new Resonator(1250f * vowelShift, 0.98f);
+            float phase = 0f;
+            const float length = 0.34f;
+            return Make($"sfx_grunt_{pitch:0.00}", length, (t, i) =>
+            {
+                float f0 = (175f - 60f * t / length) * pitch;
+                phase += f0 / Rate;
+                float buzz = 2f * (phase - Mathf.Floor(phase)) - 1f; // sawtooth glottal source
+                float source = buzz * 0.6f + Noise(i) * 0.25f;
+                float env = Mathf.Clamp01(t / 0.015f) * Mathf.Exp(-6f * t);
+                return (f1.Process(source) * 0.9f + f2.Process(source) * 0.6f) * env * 0.12f;
+            });
+        }
+
+        /// <summary>Umpire's pea whistle: a high tone trilled by the rolling pea.</summary>
+        public static AudioClip Whistle() => Make("sfx_whistle", 0.8f, (t, _) =>
+        {
+            float env = Mathf.Clamp01(t / 0.03f) * Mathf.Clamp01((0.8f - t) / 0.1f);
+            float trill = 0.75f + 0.25f * Mathf.Sin(2f * Mathf.PI * 32f * t);
+            float f = 2900f + 60f * Mathf.Sin(2f * Mathf.PI * 32f * t);
+            return Mathf.Sin(2f * Mathf.PI * f * t) * trill * env * 0.5f;
+        });
+
+        /// <summary>Two-pole resonant band-pass, enough for a vowel formant.</summary>
+        private sealed class Resonator
+        {
+            private readonly float _a1, _a2, _gain;
+            private float _y1, _y2;
+
+            public Resonator(float frequency, float r)
+            {
+                _a1 = 2f * r * Mathf.Cos(2f * Mathf.PI * frequency / Rate);
+                _a2 = -r * r;
+                _gain = 1f - r;
+            }
+
+            public float Process(float x)
+            {
+                float y = _gain * x + _a1 * _y1 + _a2 * _y2;
+                _y2 = _y1;
+                _y1 = y;
+                return y * 8f;
+            }
+        }
+
         // ---- Crowd ----
 
         /// <summary>Seamless 4 s murmur: low-passed noise with slow swells; the tail is cross-faded into the head.</summary>

@@ -77,10 +77,32 @@ namespace TennisArcade
             _loop = StartCoroutine(ServeLoop());
         }
 
-        public void End()
+        /// <summary>Applies a court's bounce to every pooled ball; the serve solver reads it from the ball.</summary>
+        public void SetSurface(CourtSurface surface)
+        {
+            foreach (TennisBall ball in _pool) ball.SetBounce(surface.restitution, surface.friction);
+        }
+
+        /// <summary>No new serves; balls already in the air play out.</summary>
+        public void StopServing()
         {
             if (_loop != null) StopCoroutine(_loop);
             _loop = null;
+            _slideTargetX = _home.x;
+            SetEyes(eyeIdle);
+        }
+
+        /// <summary>True while any served or returned ball is still undecided.</summary>
+        public bool AnyBallInPlay()
+        {
+            foreach (TennisBall ball in _pool)
+                if (ball.gameObject.activeSelf && ball.State != TennisBall.Phase.Resolved) return true;
+            return false;
+        }
+
+        public void End()
+        {
+            StopServing();
             foreach (TennisBall ball in _pool) ball.Despawn();
             _slideTargetX = _home.x;
             SetEyes(eyeIdle);
@@ -124,7 +146,7 @@ namespace TennisArcade
                 Gravity = -Physics.gravity.y,
                 NetClearance = Court.NetHeightCenter + 0.15f,
             };
-            if (!Ballistics.SolveBounceServe(serve, out Vector3 velocity, out _))
+            if (!Ballistics.SolveBounceServeWithRetry(serve, out Vector3 velocity, out _, out _))
                 velocity = Ballistics.LaunchVelocity(serve.Launch, strike, serve.PreBounceTime * 1.3f, serve.Gravity); // volley fallback
 
             ball.Launch(muzzle.position, velocity, targets, feedback, strike.z - missBehind);

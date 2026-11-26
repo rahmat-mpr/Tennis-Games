@@ -49,6 +49,31 @@ namespace TennisArcade.Tests
             Assert.That(Vector3.Distance(atStrike, serve.Strike), Is.LessThan(0.3f));
         }
 
+        // Hard, clay and grass bounce coefficients, against the fastest and slowest serves and a high strike point.
+        [TestCase(0.75f, 0.85f, 0.8f)]
+        [TestCase(0.75f, 0.85f, 1.4f)]
+        [TestCase(0.82f, 0.72f, 0.8f)]
+        [TestCase(0.82f, 0.72f, 1.4f)]
+        [TestCase(0.70f, 0.92f, 0.8f)]
+        [TestCase(0.70f, 0.92f, 1.4f)]
+        public void BounceServeWithRetry_WorksOnEveryCourtSurface(float restitution, float friction, float preBounceTime)
+        {
+            var serve = new Ballistics.ServeParams
+            {
+                Launch = new Vector3(0.5f, 1.22f, 9.8f),
+                Strike = new Vector3(0.9f, 1.15f, -12.25f),
+                PreBounceTime = preBounceTime,
+                GroundY = BallRadius,
+                Restitution = restitution,
+                Friction = friction,
+                Gravity = G,
+                NetClearance = Court.NetHeightCenter + 0.15f,
+            };
+            Assert.That(Ballistics.SolveBounceServeWithRetry(serve, out _, out Vector3 bounce, out float used), Is.True);
+            Assert.That(bounce.z, Is.LessThan(0f));
+            Assert.That(used, Is.GreaterThanOrEqualTo(preBounceTime));
+        }
+
         [Test]
         public void Reflect_StillRacket_ReturnsBallWithRestitution()
         {

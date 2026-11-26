@@ -13,7 +13,7 @@ namespace TennisArcade.Capture
         public Transform Head;
         public Racket Racket;
         public Vector3 HeadPosition = new(0f, 1.6f, -12.6f);
-        public float SwingSpeed = 3.5f;
+        public float SwingSpeed = 6.5f;
         public float FaceTiltDegrees = -10f; // negative = strings open toward the sky
         public float AimAssist = 0.9f;
 

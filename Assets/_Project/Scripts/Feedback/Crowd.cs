@@ -10,7 +10,7 @@ namespace TennisArcade
         [SerializeField] private float cheerBounce = 0.3f;
         [SerializeField] private float excitementDecay = 0.55f;
         [SerializeField, Range(0f, 1f)] private float murmurVolume = 0.2f;
-        [SerializeField, Range(0f, 1f)] private float reactionVolume = 0.55f;
+        [SerializeField, Range(0f, 1f)] private float reactionVolume = 0.75f;
 
         private AudioSource _murmur;
         private AudioSource _reactions;

@@ -80,6 +80,27 @@ namespace TennisArcade
             return bestError < 0.3f;
         }
 
+        /// <summary>
+        /// Like <see cref="SolveBounceServe"/>, but on a low, fast court (grass) a quick serve can't rise to the strike
+        /// height, so it retries with a slightly slower serve before giving up.
+        /// </summary>
+        public static bool SolveBounceServeWithRetry(ServeParams p, out Vector3 velocity, out Vector3 bouncePoint, out float preBounceTime)
+        {
+            for (int attempt = 0; attempt < 4; attempt++)
+            {
+                if (SolveBounceServe(p, out velocity, out bouncePoint))
+                {
+                    preBounceTime = p.PreBounceTime;
+                    return true;
+                }
+                p.PreBounceTime *= 1.15f;
+            }
+            velocity = Vector3.zero;
+            bouncePoint = Vector3.zero;
+            preBounceTime = p.PreBounceTime;
+            return false;
+        }
+
         /// <summary>True if the flight crosses z = 0 above <paramref name="clearance"/> (or never crosses within the given time).</summary>
         public static bool ClearsNet(Vector3 p0, Vector3 v0, float maxTime, float gravity, float clearance)
         {

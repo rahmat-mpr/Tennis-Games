@@ -20,6 +20,10 @@ namespace TennisArcade
         [Header("Player help")]
         [Range(0f, 1f)] public float aimAssist = 0.35f;
 
+        [Header("Results")]
+        [Tooltip("Score needed for 1, 2 and 3 stars.")]
+        public int[] starScores = { 150, 350, 600 };
+
         [Header("Targets")]
         [Range(0, 3)] public int floatingTargets = 2;
         public bool movingTargets;
