@@ -46,6 +46,7 @@ namespace TennisArcade
 
         private float _swingReadyAt;
         private bool _wasFast;
+        private readonly PoseVelocity _motion = new();
 
         /// <summary>Given the physics landing point, returns a point to steer toward, or null for no help.</summary>
         public Func<Vector3, Vector3?> AssistPointProvider { get; set; }
@@ -67,11 +68,13 @@ namespace TennisArcade
             if (anchor) transform.SetParent(anchor, false);
             transform.SetLocalPositionAndRotation(gripPosition, Quaternion.Euler(gripEuler));
             _hasPrevious = false;
+            _motion.Reset();
         }
 
         private void FixedUpdate()
         {
             var current = new Pose(head.position, head.rotation);
+            _motion.Push(current, Time.fixedTime);
             if (!_hasPrevious)
             {
                 _previousPose = current;
@@ -79,17 +82,17 @@ namespace TennisArcade
                 return;
             }
 
-            float dt = Time.fixedDeltaTime;
-            HeadSpeed = (current.position - _previousPose.position).magnitude / dt;
+            // Light smoothing so tracking jitter does not flicker the trail or retrigger the whoosh.
+            HeadSpeed = Mathf.Lerp(HeadSpeed, _motion.PointVelocity(Vector3.zero).magnitude, 0.5f);
             UpdateSwingFeedback();
 
             for (int i = TennisBall.Active.Count - 1; i >= 0; i--)
-                TryHit(TennisBall.Active[i], _previousPose, current, dt);
+                TryHit(TennisBall.Active[i], _previousPose, current);
 
             _previousPose = current;
         }
 
-        private void TryHit(TennisBall ball, Pose previous, Pose current, float dt)
+        private void TryHit(TennisBall ball, Pose previous, Pose current)
         {
             if (!ball.CanBeHit) return;
 
@@ -113,7 +116,7 @@ namespace TennisArcade
             Vector3 normal = contactRotation * Vector3.right * side;
 
             // Velocity of the exact string point that met the ball, including the wrist rotation.
-            Vector3 racketVelocity = (FromLocal(current, facePoint) - FromLocal(previous, facePoint)) / dt;
+            Vector3 racketVelocity = _motion.PointVelocity(facePoint);
             Vector3 ballVelocity = ball.Body.linearVelocity;
             if (Vector3.Dot(ballVelocity - racketVelocity, normal) >= 0f) return; // already separating
 
@@ -139,8 +142,9 @@ namespace TennisArcade
 
         private void UpdateSwingFeedback()
         {
-            if (swingTrail) swingTrail.emitting = HeadSpeed > trailMinSpeed;
-            bool fast = HeadSpeed > swingSoundSpeed;
+            // Hysteresis: switch on above the threshold, off only below 60 % of it.
+            if (swingTrail) swingTrail.emitting = HeadSpeed > trailMinSpeed * (swingTrail.emitting ? 0.6f : 1f);
+            bool fast = HeadSpeed > swingSoundSpeed * (_wasFast ? 0.6f : 1f);
             if (fast && !_wasFast && Time.time >= _swingReadyAt)
             {
                 _swingReadyAt = Time.time + swingSoundCooldown;
@@ -150,7 +154,5 @@ namespace TennisArcade
         }
 
         private static Vector3 ToLocal(Pose pose, Vector3 world) => Quaternion.Inverse(pose.rotation) * (world - pose.position);
-
-        private static Vector3 FromLocal(Pose pose, Vector3 local) => pose.position + pose.rotation * local;
     }
 }

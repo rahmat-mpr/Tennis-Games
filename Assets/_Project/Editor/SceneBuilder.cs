@@ -80,6 +80,7 @@ namespace TennisArcade.Editor
             // ponytail: Mono needs no extra Hub module and is plenty for this prototype; switch to IL2CPP once
             // "Windows Build Support (IL2CPP)" is installed if you want the faster backend.
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);
+            PlayerSettings.enableFrameTimingStats = true; // CPU/GPU ms for FrameTimeLog in Player.log
             var options = new BuildPlayerOptions
             {
                 scenes = new[] { ScenePath },

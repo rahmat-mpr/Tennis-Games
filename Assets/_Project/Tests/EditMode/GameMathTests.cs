@@ -122,5 +122,39 @@ namespace TennisArcade.Tests
             Assert.That(score.Accuracy, Is.EqualTo(0.75f).Within(1e-4f));
             Assert.That(score.RegisterIn(25, true), Is.EqualTo(50));
         }
+    
+
+        [Test]
+        public void PoseVelocity_RepeatedPhysicsStep_NeitherZeroNorDoubled()
+        {
+            const float dt = 1f / 90f;
+            var motion = new PoseVelocity();
+            var pose = new Pose(Vector3.zero, Quaternion.identity);
+            motion.Push(pose, 0f);
+            pose.position += Vector3.forward * 0.1f;            // 9 m/s
+            motion.Push(pose, dt);
+            Assert.That(motion.PointVelocity(Vector3.zero).z, Is.EqualTo(9f).Within(1e-3f));
+
+            motion.Push(pose, 2f * dt);                         // second step in the same frame: pose unchanged
+            Assert.That(motion.PointVelocity(Vector3.zero).z, Is.EqualTo(9f).Within(1e-3f));
+
+            pose.position += Vector3.forward * 0.2f;            // next frame covers two steps of motion
+            motion.Push(pose, 3f * dt);
+            Assert.That(motion.PointVelocity(Vector3.zero).z, Is.EqualTo(9f).Within(1e-3f));
+
+            motion.Push(pose, 3f * dt + 0.2f);                  // held still
+            Assert.That(motion.PointVelocity(Vector3.zero).magnitude, Is.EqualTo(0f).Within(1e-4f));
+        }
+
+        [Test]
+        public void PoseVelocity_IncludesRotation()
+        {
+            var motion = new PoseVelocity();
+            motion.Push(new Pose(Vector3.zero, Quaternion.identity), 0f);
+            motion.Push(new Pose(Vector3.zero, Quaternion.Euler(0f, 1f, 0f)), 0.01f);
+            // A point 0.5 m along +Z turning 100 deg/s about Y moves along +X at about 0.87 m/s.
+            Vector3 v = motion.PointVelocity(new Vector3(0f, 0f, 0.5f));
+            Assert.That(v.x, Is.EqualTo(0.5f * 100f * Mathf.Deg2Rad).Within(0.01f));
+        }
     }
 }
