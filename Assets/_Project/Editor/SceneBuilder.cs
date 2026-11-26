@@ -34,6 +34,8 @@ namespace TennisArcade.Editor
 
             BuildLighting();
             BuildCourt();
+            Crowd crowd = BuildStadium();
+            var music = new GameObject("Music").AddComponent<MusicDirector>();
             (Transform head, Transform rightHand, Transform leftHand) = BuildRig();
             Racket racket = BuildRacket(rightHand, leftHand);
             FeedbackHub feedback = BuildFeedback(head);
@@ -56,6 +58,8 @@ namespace TennisArcade.Editor
             Set(game, "menuRoot", menu);
             Set(game, "resultsRoot", results);
             Set(game, "handButton", handButton);
+            Set(game, "music", music);
+            Set(game, "crowd", crowd);
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
@@ -89,12 +93,12 @@ namespace TennisArcade.Editor
         {
             var sun = new GameObject("Sun").AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.intensity = 1.15f;
-            sun.color = new Color(1f, 0.96f, 0.88f);
+            sun.intensity = 1.2f;
+            sun.color = new Color(1f, 0.88f, 0.72f); // late-afternoon warmth
             sun.shadows = LightShadows.Soft;
-            sun.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
+            sun.transform.rotation = Quaternion.Euler(32f, -35f, 0f);
 
-            RenderSettings.skybox = AssetDatabase.GetBuiltinExtraResource<Material>("Default-Skybox.mat");
+            RenderSettings.skybox = SkyMat();
             RenderSettings.ambientMode = AmbientMode.Trilight;
             RenderSettings.ambientSkyColor = new Color(0.55f, 0.65f, 0.8f);
             RenderSettings.ambientEquatorColor = new Color(0.45f, 0.5f, 0.55f);
@@ -141,14 +145,93 @@ namespace TennisArcade.Editor
 
             // Low stadium walls give the eye depth and a horizon to lock on to (comfort).
             Material wall = Mat("Wall", new Color(0.1f, 0.13f, 0.25f));
-            Prim(PrimitiveType.Cube, "Back Wall", env, new Vector3(0f, 1.5f, 19f), new Vector3(30f, 3f, 0.3f), wall);
-            Prim(PrimitiveType.Cube, "Front Wall", env, new Vector3(0f, 1.5f, -19f), new Vector3(30f, 3f, 0.3f), wall);
-            Prim(PrimitiveType.Cube, "Left Wall", env, new Vector3(-13f, 1.5f, 0f), new Vector3(0.3f, 3f, 38f), wall);
-            Prim(PrimitiveType.Cube, "Right Wall", env, new Vector3(13f, 1.5f, 0f), new Vector3(0.3f, 3f, 38f), wall);
-            Text("Back Wall Title", env, new Vector3(0f, 1.6f, 18.8f), "TARGET RUSH", 16f, new Color(1f, 0.85f, 0.25f), 30f, 3f);
+            Prim(PrimitiveType.Cube, "Back Wall", env, new Vector3(0f, 2f, 19f), new Vector3(30f, 4f, 0.3f), wall);
+            Prim(PrimitiveType.Cube, "Front Wall", env, new Vector3(0f, 2f, -19f), new Vector3(30f, 4f, 0.3f), wall);
+            Prim(PrimitiveType.Cube, "Left Wall", env, new Vector3(-13f, 2f, 0f), new Vector3(0.3f, 4f, 38f), wall);
+            Prim(PrimitiveType.Cube, "Right Wall", env, new Vector3(13f, 2f, 0f), new Vector3(0.3f, 4f, 38f), wall);
 
             // Player spot marker so people know where to stand.
             Prim(PrimitiveType.Cylinder, "Stand Here", env, new Vector3(0f, 0.004f, PlayerZ), new Vector3(0.6f, 0.002f, 0.6f), Mat("Stand Marker", new Color(1f, 0.85f, 0.25f), unlit: true));
+        }
+
+        /// <summary>Tiered stands with a bouncing crowd, floodlight towers, banners and the title board.</summary>
+        private static Crowd BuildStadium()
+        {
+            Transform root = new GameObject("Stadium").transform;
+            var rng = new System.Random(42); // same crowd every build
+            Material seat = Mat("Stand", new Color(0.22f, 0.25f, 0.33f));
+            Material[] shirts =
+            {
+                CrowdMat("Shirt Red", new Color(0.9f, 0.25f, 0.25f)), CrowdMat("Shirt Blue", new Color(0.25f, 0.45f, 0.95f)),
+                CrowdMat("Shirt Yellow", new Color(1f, 0.82f, 0.25f)), CrowdMat("Shirt Green", new Color(0.3f, 0.8f, 0.4f)),
+                CrowdMat("Shirt White", new Color(0.92f, 0.92f, 0.95f)), CrowdMat("Shirt Purple", new Color(0.6f, 0.35f, 0.9f)),
+            };
+            Material[] skins =
+            {
+                CrowdMat("Skin Light", new Color(0.96f, 0.8f, 0.68f)), CrowdMat("Skin Mid", new Color(0.8f, 0.6f, 0.44f)),
+                CrowdMat("Skin Dark", new Color(0.45f, 0.32f, 0.24f)),
+            };
+
+            Transform people = new GameObject("Crowd").transform;
+            people.SetParent(root, false);
+            var spectators = new System.Collections.Generic.List<Transform>();
+            const int rows = 4;
+            const float rowDepth = 0.9f, rowRise = 0.45f, spacing = 0.75f;
+
+            void Spectator(Vector3 seatTop)
+            {
+                if (rng.NextDouble() < 0.15) return; // empty seats look natural
+                Transform p = new GameObject("Spectator").transform;
+                p.SetParent(people, false);
+                p.localPosition = seatTop;
+                Prim(PrimitiveType.Capsule, "Body", p, new Vector3(0f, 0.42f, 0f), new Vector3(0.45f, 0.42f, 0.45f), shirts[rng.Next(shirts.Length)], castShadows: false);
+                Prim(PrimitiveType.Sphere, "Head", p, new Vector3(0f, 0.98f, 0f), Vector3.one * 0.26f, skins[rng.Next(skins.Length)], castShadows: false);
+                spectators.Add(p);
+            }
+
+            // Side stands run along the court; the back stand sits behind BallBot.
+            foreach (float side in new[] { -1f, 1f })
+                for (int r = 0; r < rows; r++)
+                {
+                    float height = rowRise * (r + 1), x = side * (8.2f + r * rowDepth);
+                    Prim(PrimitiveType.Cube, "Tier", root, new Vector3(x, height / 2f, 0f), new Vector3(rowDepth, height, 27f), seat);
+                    for (float z = -13f; z <= 13f; z += spacing) Spectator(new Vector3(x, height, z));
+                }
+            for (int r = 0; r < rows; r++)
+            {
+                float height = rowRise * (r + 1), z = 14.2f + r * rowDepth;
+                Prim(PrimitiveType.Cube, "Tier", root, new Vector3(0f, height / 2f, z), new Vector3(20f, height, rowDepth), seat);
+                for (float x = -9.5f; x <= 9.5f; x += spacing) Spectator(new Vector3(x, height, z));
+            }
+
+            // Floodlight towers in the corners.
+            Material pole = Mat("Light Pole", new Color(0.3f, 0.32f, 0.36f));
+            Material lamp = Mat("Floodlight", new Color(1f, 0.97f, 0.85f), unlit: true);
+            foreach (var corner in new[] { new Vector3(-12.2f, 0f, -16.5f), new Vector3(12.2f, 0f, -16.5f), new Vector3(-12.2f, 0f, 16.5f), new Vector3(12.2f, 0f, 16.5f) })
+            {
+                Prim(PrimitiveType.Cylinder, "Light Pole", root, corner + Vector3.up * 4.5f, new Vector3(0.25f, 4.5f, 0.25f), pole);
+                Vector3 toCourt = -corner;
+                toCourt.y = 0f;
+                Prim(PrimitiveType.Cube, "Floodlight", root, corner + Vector3.up * 9.3f, new Vector3(2.2f, 1.2f, 0.3f), lamp,
+                    castShadows: false, rotation: Quaternion.LookRotation(toCourt) * Quaternion.Euler(25f, 0f, 0f));
+            }
+
+            // Banners above the side walls and a title board over the back stand.
+            Material[] bannerMats =
+            {
+                Mat("Banner Orange", new Color(1f, 0.55f, 0.15f), unlit: true), Mat("Banner Cyan", new Color(0.2f, 0.85f, 1f), unlit: true),
+                Mat("Banner Magenta", new Color(0.9f, 0.3f, 0.85f), unlit: true), Mat("Banner Yellow", new Color(1f, 0.85f, 0.25f), unlit: true),
+            };
+            int b = 0;
+            foreach (float side in new[] { -1f, 1f })
+                for (float z = -15f; z <= 15f; z += 5f)
+                    Prim(PrimitiveType.Cube, "Banner", root, new Vector3(side * 12.8f, 4.6f, z), new Vector3(0.05f, 1.1f, 3.6f), bannerMats[b++ % bannerMats.Length], castShadows: false);
+            Prim(PrimitiveType.Cube, "Title Board", root, new Vector3(0f, 5.3f, 19.05f), new Vector3(14f, 1.9f, 0.2f), Mat("Title Board", new Color(0.05f, 0.07f, 0.16f)));
+            Text("Title", root, new Vector3(0f, 5.3f, 18.9f), "TARGET RUSH", 13f, new Color(1f, 0.85f, 0.25f), 14f, 1.9f);
+
+            var crowd = people.gameObject.AddComponent<Crowd>();
+            Set(crowd, "spectators", spectators.ToArray());
+            return crowd;
         }
 
         private static (Transform head, Transform right, Transform left) BuildRig()
@@ -217,7 +300,9 @@ namespace TennisArcade.Editor
             trail.endWidth = 0f;
             trail.minVertexDistance = 0.05f;
             trail.shadowCastingMode = ShadowCastingMode.Off;
-            trail.sharedMaterial = Mat("Ball Trail", new Color(0.85f, 1f, 0.35f), unlit: true);
+            trail.sharedMaterial = ParticleMat("Ball Trail Vertex"); // vertex colours, so the trail can turn hot during a combo
+            trail.startColor = TennisBall.NormalTrail;
+            trail.endColor = new Color(TennisBall.NormalTrail.r, TennisBall.NormalTrail.g, TennisBall.NormalTrail.b, 0f);
 
             var tennisBall = ball.AddComponent<TennisBall>();
             Set(tennisBall, "blobShadow", shadow.transform);
@@ -356,7 +441,9 @@ namespace TennisArcade.Editor
             Prim(PrimitiveType.Cube, "Panel", board, new Vector3(0f, 0f, 0.15f), new Vector3(5.4f, 2.3f, 0.1f), Mat("Scoreboard", new Color(0.05f, 0.07f, 0.16f)));
             TextMeshPro score = Text("Score", board, new Vector3(0f, 0.35f, 0f), "0", 11f, Color.white, 5f, 1.4f);
             TextMeshPro time = Text("Time", board, new Vector3(0f, -0.65f, 0f), "1:00", 5.5f, Color.white, 5f, 0.8f);
-            TextMeshPro combo = Text("Combo", board, new Vector3(0f, 1.55f, 0f), "", 4.5f, new Color(0.55f, 0.95f, 1f), 8f, 0.8f);
+            TextMeshPro combo = Text("Combo", board, new Vector3(0f, 1.7f, 0f), "", 6.5f, new Color(0.55f, 0.95f, 1f), 10f, 1f);
+            combo.outlineWidth = 0.25f;
+            combo.outlineColor = new Color32(0, 0, 0, 255);
 
             TextMeshPro message = Text("Message", hud.transform, new Vector3(0f, 1.8f, PlayerZ + 3.2f), "", 2.6f, Color.white, 4f, 1f);
             message.outlineWidth = 0.15f;
@@ -484,9 +571,34 @@ namespace TennisArcade.Editor
             return mat;
         }
 
-        private static Material ParticleMat()
+        private static Material CrowdMat(string name, Color color)
         {
-            const string path = Root + "/Materials/Particle.mat";
+            Material mat = Mat($"Crowd {name}", color);
+            mat.enableInstancing = true; // hundreds of spectators share a handful of materials
+            return mat;
+        }
+
+        private static Material SkyMat()
+        {
+            const string path = Root + "/Materials/Sky.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!mat)
+            {
+                mat = new Material(Shader.Find("Skybox/Procedural"));
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            mat.SetFloat("_SunSize", 0.05f);
+            mat.SetFloat("_AtmosphereThickness", 1.25f);
+            mat.SetColor("_SkyTint", new Color(0.55f, 0.62f, 0.85f));
+            mat.SetColor("_GroundColor", new Color(0.32f, 0.3f, 0.3f));
+            mat.SetFloat("_Exposure", 1.15f);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static Material ParticleMat(string name = "Particle")
+        {
+            string path = $"{Root}/Materials/{name}.mat";
             var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
             if (!mat)
             {

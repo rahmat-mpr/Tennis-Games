@@ -81,8 +81,93 @@ namespace TennisArcade
 
         private static float Decay(float t, float rate) => Mathf.Exp(-rate * t);
 
+        // ---- Crowd ----
+
+        /// <summary>Seamless 4 s murmur: low-passed noise with slow swells; the tail is cross-faded into the head.</summary>
+        public static AudioClip CrowdMurmur()
+        {
+            const float seconds = 4f, fade = 0.5f;
+            int n = (int)(seconds * Rate), f = (int)(fade * Rate);
+            var raw = new float[n + f];
+            float lp = 0f, lp2 = 0f;
+            for (int i = 0; i < raw.Length; i++)
+            {
+                float t = (float)i / Rate;
+                lp += 0.08f * (Noise(i) - lp);
+                lp2 += 0.08f * (lp - lp2);
+                float swell = 0.7f + 0.2f * Mathf.Sin(2f * Mathf.PI * 0.5f * t) + 0.1f * Mathf.Sin(2f * Mathf.PI * 1.3f * t);
+                raw[i] = lp2 * swell * 3.5f;
+            }
+            var data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float v = raw[i];
+                if (i < f) v = Mathf.Lerp(raw[n + i], v, (float)i / f);
+                data[i] = Mathf.Clamp(v, -1f, 1f);
+            }
+            return ToClip("sfx_crowd_murmur", data);
+        }
+
+        /// <summary>Crowd roar: band-limited noise swell, a few "whoo" voices and a burst of claps.</summary>
+        public static AudioClip Cheer()
+        {
+            float lp = 0f, hp = 0f;
+            return Make("sfx_crowd_cheer", 2.4f, (t, i) =>
+            {
+                float env = Mathf.Clamp01(t / 0.2f) * Mathf.Exp(-1.3f * Mathf.Max(0f, t - 0.3f));
+                lp += 0.25f * (Noise(i) - lp);
+                hp += 0.02f * (lp - hp);
+                float roar = (lp - hp) * 1.6f;
+                float whoo = 0f;
+                for (int v = 0; v < 4; v++)
+                {
+                    float f = 380f + v * 70f + 120f * Mathf.Clamp01(t / 0.6f);
+                    whoo += Mathf.Sin(2f * Mathf.PI * f * t + 6f * Mathf.Sin(2f * Mathf.PI * (5f + v) * t));
+                }
+                return (roar + whoo * 0.04f) * env + Claps(t, i, 18f) * env * 0.6f;
+            });
+        }
+
+        /// <summary>Disappointed "aww": detuned voices sliding down under soft noise.</summary>
+        public static AudioClip Aww()
+        {
+            float lp = 0f;
+            return Make("sfx_crowd_aww", 1.4f, (t, i) =>
+            {
+                float env = Mathf.Clamp01(t / 0.12f) * Mathf.Exp(-2.2f * t);
+                lp += 0.12f * (Noise(i) - lp);
+                float voices = 0f;
+                for (int v = 0; v < 5; v++)
+                {
+                    float f = (330f + v * 23f) * Mathf.Lerp(1f, 0.68f, Mathf.Clamp01(t / 1.1f));
+                    voices += Mathf.Sin(2f * Mathf.PI * f * t);
+                }
+                return (voices * 0.07f + lp * 0.8f) * env;
+            });
+        }
+
+        /// <summary>Short polite applause.</summary>
+        public static AudioClip Applause() => Make("sfx_crowd_applause", 1.3f, (t, i) => Claps(t, i, 14f) * Mathf.Exp(-1.8f * t) * 0.7f);
+
+        // Random hand claps: each 25 ms window may hold one 8 ms noise burst.
+        private static float Claps(float t, int i, float perSecond)
+        {
+            const float window = 0.025f;
+            int slot = (int)(t / window);
+            if (Noise(slot * 7919 + 13) * 0.5f + 0.5f > perSecond * window) return 0f;
+            float local = t - slot * window;
+            return local < 0.008f ? Noise(i) * Mathf.Exp(-local * 400f) : 0f;
+        }
+
+        private static AudioClip ToClip(string name, float[] data)
+        {
+            AudioClip clip = AudioClip.Create(name, data.Length, 1, Rate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
         // Deterministic white noise (hash), so clips are identical every run.
-        private static float Noise(int i)
+        internal static float Noise(int i)
         {
             uint x = (uint)i * 747796405u + 2891336453u;
             x = ((x >> (int)((x >> 28) + 4u)) ^ x) * 277803737u;

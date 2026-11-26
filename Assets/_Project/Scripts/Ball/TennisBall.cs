@@ -62,8 +62,11 @@ namespace TennisArcade
             Body.linearVelocity = velocity;
             Body.angularVelocity = Vector3.zero;
             PreviousPosition = position;
+            SetTrailColor(NormalTrail);
             if (trail) trail.Clear();
         }
+
+        public static readonly Color NormalTrail = new(0.85f, 1f, 0.35f);
 
         public bool CanBeHit => State == Phase.Served;
 
@@ -78,6 +81,14 @@ namespace TennisArcade
         }
 
         public void Despawn() => gameObject.SetActive(false);
+
+        /// <summary>Tints the trail (needs a vertex-colour material); used to show a hot streak.</summary>
+        public void SetTrailColor(Color color)
+        {
+            if (!trail) return;
+            trail.startColor = color;
+            trail.endColor = new Color(color.r, color.g, color.b, 0f);
+        }
 
         private void FixedUpdate()
         {

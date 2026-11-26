@@ -89,6 +89,14 @@ namespace TennisArcade
 
         public void Countdown(bool go) => Play(go ? _go : _beep, viewer ? viewer.position + viewer.forward : Vector3.zero, 0.8f, 1f);
 
+        /// <summary>Clock tick for the last seconds; higher and louder for the final three.</summary>
+        public void Tick(bool urgent) => Play(_beep, NearViewer, urgent ? 0.8f : 0.45f, urgent ? 1.5f : 1.2f);
+
+        /// <summary>Short rising jingle for combo milestones.</summary>
+        public void Stinger() => Play(_golden, NearViewer, 0.8f, 1.12f);
+
+        private Vector3 NearViewer => viewer ? viewer.position + viewer.forward : Vector3.zero;
+
         public void Fanfare() => Play(_fanfare, viewer ? viewer.position + viewer.forward : Vector3.zero, 0.9f, 1f);
 
         public void Popup(Vector3 p, string text, Color color, float scale = 1f)

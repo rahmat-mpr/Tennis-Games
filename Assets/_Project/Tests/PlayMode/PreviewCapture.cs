@@ -1,7 +1,9 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using NUnit.Framework;
+using Unity.Collections;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
@@ -58,10 +60,20 @@ namespace TennisArcade.Capture
             player.Racket.BallHit += (ball, contact, speed, sweet) =>
                 Debug.Log($"[Capture] hit at {contact} swing={speed:F1} out={ball.Body.linearVelocity} sweet={sweet} assist={player.Racket.AimAssist} provider={player.Racket.AssistPointProvider != null}");
             UnityEngine.Object.FindAnyObjectByType<GameManager>().StartGame(1);
+            int channels = AudioSettings.speakerMode == AudioSpeakerMode.Mono ? 1 : 2;
+            var audio = new List<float>();
+            AudioRenderer.Start(); // offline audio capture, locked to captureFramerate
+
             int total = Mathf.RoundToInt(Seconds * Fps);
             for (int i = 0; i < total; i++)
             {
                 yield return null;
+                int sampleFrames = AudioRenderer.GetSampleCountForCaptureFrame();
+                using (var chunk = new NativeArray<float>(sampleFrames * channels, Allocator.Temp))
+                {
+                    AudioRenderer.Render(chunk);
+                    audio.AddRange(chunk);
+                }
                 Camera cam = i < 3 * Fps || i > total - 2 * Fps ? wide : shoulder;
                 cam.Render();
                 RenderTexture.active = rt;
@@ -71,8 +83,21 @@ namespace TennisArcade.Capture
                 File.WriteAllBytes(Path.Combine(dir, $"frame_{i:00000}.jpg"), frame.EncodeToJPG(90));
             }
 
+            AudioRenderer.Stop();
             Time.captureFramerate = 0;
-            Debug.Log($"[TennisArcade] Preview frames written to {dir}");
+            WriteWav(Path.Combine(dir, "audio.wav"), audio, channels, AudioSettings.outputSampleRate);
+            Debug.Log($"[TennisArcade] Preview frames + audio.wav written to {dir} ({audio.Count / channels} sample frames)");
+        }
+
+        private static void WriteWav(string path, List<float> samples, int channels, int rate)
+        {
+            using var w = new BinaryWriter(File.Create(path));
+            int bytes = samples.Count * 2;
+            w.Write(System.Text.Encoding.ASCII.GetBytes("RIFF")); w.Write(36 + bytes);
+            w.Write(System.Text.Encoding.ASCII.GetBytes("WAVEfmt ")); w.Write(16); w.Write((short)1); w.Write((short)channels);
+            w.Write(rate); w.Write(rate * channels * 2); w.Write((short)(channels * 2)); w.Write((short)16);
+            w.Write(System.Text.Encoding.ASCII.GetBytes("data")); w.Write(bytes);
+            foreach (float s in samples) w.Write((short)(Mathf.Clamp(s, -1f, 1f) * short.MaxValue));
         }
 
         private static Camera MakeCamera(string name, Vector3 position, Vector3 lookAt, float fov, RenderTexture target)

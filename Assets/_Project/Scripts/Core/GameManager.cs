@@ -20,7 +20,14 @@ namespace TennisArcade
         [SerializeField] private GameObject menuRoot;
         [SerializeField] private GameObject resultsRoot;
         [SerializeField] private HitButton handButton;
+        [SerializeField] private MusicDirector music;
+        [SerializeField] private Crowd crowd;
         [SerializeField] private float goldenDuration = 8f;
+
+        private const float FinaleSeconds = 10f;
+        private static readonly Color Gold = new(1f, 0.82f, 0.2f);
+        private static readonly Color HotTrail = new(1f, 0.45f, 0.1f);
+        private int _lastTick;
 
         public State Current { get; private set; }
 
@@ -78,6 +85,8 @@ namespace TennisArcade
             hud.ShowScoreboard(false);
             hud.ShowResults("");
             hud.SetHighScores(HighScoreSummary());
+            music.SetMood(MusicDirector.Mood.Menu);
+            crowd.SetBuzz(0.7f);
         }
 
         public void ToggleHand()
@@ -103,6 +112,10 @@ namespace TennisArcade
             hud.SetTime(_difficulty.roundSeconds);
             targets.Begin(_difficulty);
             racket.AimAssist = _difficulty.aimAssist;
+            _lastTick = -1;
+            music.SetMood(MusicDirector.Mood.Countdown);
+            crowd.SetBuzz(1f);
+            crowd.Applaud(0.5f);
 
             for (int i = 3; i > 0; i--)
             {
@@ -124,6 +137,10 @@ namespace TennisArcade
             machine.End();
             targets.End();
             feedback.Fanfare();
+            music.SetMood(MusicDirector.Mood.Results);
+            music.Duck(1.5f);
+            crowd.Cheer(1f);
+            crowd.SetBuzz(0.8f);
 
             string key = HighScoreKey(_difficultyIndex);
             int best = PlayerPrefs.GetInt(key, 0);
@@ -157,7 +174,24 @@ namespace TennisArcade
             float left = _roundEndsAt - Time.time;
             hud.SetTime(left);
             hud.SetCombo(_score.Combo, _score.Multiplier, GoldenActive);
+            UpdateIntensity(left);
             if (left <= 0f) EndRound();
+        }
+
+        /// <summary>Music layers, crowd buzz and a ticking clock rise with the combo and the final seconds.</summary>
+        private void UpdateIntensity(float secondsLeft)
+        {
+            bool finale = secondsLeft <= FinaleSeconds;
+            bool hot = _score.Combo >= ScoreKeeper.ShotsPerMultiplierStep || GoldenActive;
+            music.SetMood(finale ? MusicDirector.Mood.Finale : hot ? MusicDirector.Mood.Hype : MusicDirector.Mood.Playing);
+            crowd.SetBuzz(finale || hot ? 1.5f : 1f);
+
+            int tick = Mathf.CeilToInt(secondsLeft);
+            if (finale && tick != _lastTick && tick > 0)
+            {
+                _lastTick = tick;
+                feedback.Tick(tick <= 3);
+            }
         }
 
         /// <summary>One physics step per displayed frame keeps racket sweeps and ball flight in lockstep (72/90/120 Hz).</summary>
@@ -170,8 +204,12 @@ namespace TennisArcade
             Time.fixedDeltaTime = 1f / hz;
         }
 
-        private void OnBallHit(TennisBall ball, Vector3 contact, float swingSpeed, bool sweet) =>
+        private void OnBallHit(TennisBall ball, Vector3 contact, float swingSpeed, bool sweet)
+        {
             feedback.Hit(contact, swingSpeed, sweet);
+            if (GoldenActive) ball.SetTrailColor(Gold);
+            else if (_score.Combo >= ScoreKeeper.ShotsPerMultiplierStep) ball.SetTrailColor(HotTrail);
+        }
 
         private void OnBallResolved(TennisBall ball, ShotOutcome outcome)
         {
@@ -179,9 +217,13 @@ namespace TennisArcade
 
             if (outcome.Kind != ShotKind.In)
             {
+                int lostCombo = _score.Combo;
                 _score.RegisterMiss();
                 feedback.Miss(outcome.Position, outcome.Kind == ShotKind.Out ? "OUT" : "MISS");
                 hud.SetScore(_score.Score);
+                machine.React(false);
+                crowd.Groan(lostCombo >= ScoreKeeper.ShotsPerMultiplierStep ? 1f : 0.35f);
+                if (lostCombo >= 6) hud.Flash("COMBO LOST", new Color(1f, 0.45f, 0.4f), 0.9f);
                 return;
             }
 
@@ -190,7 +232,8 @@ namespace TennisArcade
             if (golden)
             {
                 _goldenUntil = Time.time + goldenDuration;
-                hud.Flash("GOLD x2!", new Color(1f, 0.82f, 0.2f), 1.2f);
+                hud.Flash("GOLD x2!", Gold, 1.2f);
+                music.Duck(0.8f);
             }
 
             int points = _score.RegisterIn(outcome.BasePoints, GoldenActive);
@@ -198,6 +241,28 @@ namespace TennisArcade
             feedback.Score(outcome.Position, points, color, target, golden);
             if (target) targets.OnTargetHit(target);
             hud.SetScore(_score.Score);
+
+            machine.React(true);
+            if (target) crowd.Cheer(golden || target.Points >= 50 ? 1f : 0.6f);
+            else crowd.Applaud(0.35f);
+            AnnounceCombo(_score.Combo);
+        }
+
+        private void AnnounceCombo(int combo)
+        {
+            string call = combo switch
+            {
+                3 => "NICE!",
+                6 => "GREAT!",
+                10 => "ON FIRE!",
+                15 => "UNSTOPPABLE!",
+                _ => combo > 15 && combo % 5 == 0 ? $"{combo} IN A ROW!" : null,
+            };
+            if (call == null) return;
+            hud.Flash(call, combo >= 10 ? HotTrail : new Color(0.55f, 0.95f, 1f), 1.1f);
+            feedback.Stinger();
+            music.Duck(0.6f);
+            crowd.Cheer(Mathf.Clamp01(0.5f + combo / 20f));
         }
 
         private void RefreshHandLabel()

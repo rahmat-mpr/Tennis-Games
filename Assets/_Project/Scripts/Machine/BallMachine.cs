@@ -32,6 +32,8 @@ namespace TennisArcade
         [SerializeField] private float slideSpeed = 2.5f;
         [SerializeField] private Color eyeIdle = new(0.2f, 0.9f, 1f);
         [SerializeField] private Color eyeTelegraph = new(1f, 0.85f, 0.1f);
+        [SerializeField] private Color eyeHurt = new(1f, 0.25f, 0.25f);
+        [SerializeField] private Color eyeHappy = new(0.4f, 1f, 0.4f);
 
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         private readonly List<TennisBall> _pool = new();
@@ -43,11 +45,18 @@ namespace TennisArcade
         private Vector3 _lookTarget;
         private float _recoil;
         private Vector3 _barrelScale = Vector3.one;
+        private const float ReactDuration = 0.6f;
+        private float _reactUntil;
+        private bool _reactHop;
+        private float _x;
+        private Quaternion _look;
 
         private void Awake()
         {
             _block = new MaterialPropertyBlock();
             _home = transform.position;
+            _x = _home.x;
+            _look = transform.rotation;
             if (barrel) _barrelScale = barrel.localScale;
             _slideTargetX = _home.x;
             _lookTarget = playerHead ? playerHead.position : transform.position + Vector3.back;
@@ -124,16 +133,34 @@ namespace TennisArcade
             if (feedback) feedback.Serve(muzzle.position);
         }
 
+        /// <summary>Body language: wobble when the player scores on it, a happy hop when the player misses.</summary>
+        public void React(bool playerScored)
+        {
+            _reactUntil = Time.time + ReactDuration;
+            _reactHop = !playerScored;
+            SetEyes(playerScored ? eyeHurt : eyeHappy);
+        }
+
         private void Update()
         {
-            Vector3 p = transform.position;
-            p.x = Mathf.MoveTowards(p.x, _slideTargetX, slideSpeed * Time.deltaTime);
-            transform.position = p;
+            _x = Mathf.MoveTowards(_x, _slideTargetX, slideSpeed * Time.deltaTime);
+            float reactLeft = Mathf.Max(0f, _reactUntil - Time.time);
+            float k = reactLeft / ReactDuration; // 1 → 0
+            float hop = _reactHop ? Mathf.Sin(k * Mathf.PI) * 0.35f : 0f;
+            float wobble = !_reactHop ? Mathf.Sin(k * Mathf.PI * 6f) * 18f * k : 0f;
+            float idleBob = Mathf.Sin(Time.time * 2.2f) * 0.03f;
+            transform.position = new Vector3(_x, _home.y + idleBob + hop, _home.z);
+            if (reactLeft <= 0f && _reactUntil > 0f)
+            {
+                _reactUntil = 0f;
+                SetEyes(eyeIdle);
+            }
 
-            Vector3 look = _lookTarget - p;
+            Vector3 look = _lookTarget - transform.position;
             look.y = 0f;
             if (look.sqrMagnitude > 0.01f)
-                transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(look), 6f * Time.deltaTime);
+                _look = Quaternion.Slerp(_look, Quaternion.LookRotation(look), 6f * Time.deltaTime);
+            transform.rotation = _look * Quaternion.Euler(0f, 0f, wobble);
 
             if (barrel)
             {
