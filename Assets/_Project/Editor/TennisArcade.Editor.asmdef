@@ -3,7 +3,9 @@
     "rootNamespace": "TennisArcade.Editor",
     "references": [
         "TennisArcade",
-        "Unity.TextMeshPro"
+        "Unity.TextMeshPro",
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.RenderPipelines.Universal.Runtime"
     ],
     "includePlatforms": [
         "Editor"

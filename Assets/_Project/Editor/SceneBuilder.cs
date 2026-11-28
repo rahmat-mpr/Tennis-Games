@@ -7,6 +7,7 @@ using UnityEditor.Events;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace TennisArcade.Editor
 {
@@ -26,7 +27,7 @@ namespace TennisArcade.Editor
         public static void BuildScene()
         {
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
-            foreach (string folder in new[] { "Materials", "Settings", "Scenes", "Physics" })
+            foreach (string folder in new[] { "Materials", "Settings", "Scenes", "Physics", "Meshes", "Textures" })
                 EnsureFolder($"{Root}/{folder}");
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -38,6 +39,7 @@ namespace TennisArcade.Editor
             BuildBallKids();
             var music = new GameObject("Music").AddComponent<MusicDirector>();
             (Transform head, Transform rightHand, Transform leftHand) = BuildRig();
+            head.GetComponent<Camera>().GetUniversalAdditionalCameraData().renderPostProcessing = true;
             Racket racket = BuildRacket(rightHand, leftHand);
             FeedbackHub feedback = BuildFeedback(head);
             TargetManager targets = BuildTargets();
@@ -111,14 +113,66 @@ namespace TennisArcade.Editor
             RenderSettings.ambientEquatorColor = new Color(0.45f, 0.5f, 0.55f);
             RenderSettings.ambientGroundColor = new Color(0.25f, 0.28f, 0.25f);
             RenderSettings.sun = sun;
+            BuildPostFx();
+        }
+
+        /// <summary>Light grade and HDR bloom so lamps, targets, orbs and BallBot's eyes glow. Kept cheap for VR.</summary>
+        private static void BuildPostFx()
+        {
+            foreach (string quality in new[] { "Quality", "Performance" })
+            {
+                var urp = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>($"Assets/Settings/Project Configuration/{quality} URP Config.asset");
+                if (!urp) continue;
+                urp.supportsHDR = true; // bloom only picks up colours brighter than 1 with HDR on
+                if (quality == "Quality") urp.shadowDistance = 40f; // shadows over the whole stadium, not the first 10 m
+                EditorUtility.SetDirty(urp);
+            }
+
+            const string path = Root + "/Settings/Post FX.asset";
+            var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(path);
+            if (!profile)
+            {
+                profile = ScriptableObject.CreateInstance<VolumeProfile>();
+                AssetDatabase.CreateAsset(profile, path);
+            }
+            Override<Tonemapping>(profile).mode.Override(TonemappingMode.Neutral);
+            Bloom bloom = Override<Bloom>(profile);
+            bloom.threshold.Override(1f);
+            bloom.intensity.Override(0.8f);
+            bloom.scatter.Override(0.55f);
+            ColorAdjustments grade = Override<ColorAdjustments>(profile);
+            grade.postExposure.Override(0.35f); // Neutral tonemapping darkens whites; win it back
+            grade.contrast.Override(10f);
+            grade.saturation.Override(8f);
+            EditorUtility.SetDirty(profile);
+
+            var volume = new GameObject("Post FX").AddComponent<Volume>();
+            volume.isGlobal = true;
+            volume.sharedProfile = profile;
+        }
+
+        private static T Override<T>(VolumeProfile profile) where T : VolumeComponent
+        {
+            if (!profile.TryGet(out T component))
+            {
+                component = profile.Add<T>(true);
+                AssetDatabase.AddObjectToAsset(component, profile);
+            }
+            component.active = true;
+            return component;
         }
 
         private static (Renderer court, Renderer apron) BuildCourt()
         {
             Transform env = new GameObject("Environment").transform;
-            Prim(PrimitiveType.Plane, "Ground", env, new Vector3(0f, -0.012f, 0f), new Vector3(10f, 1f, 10f), Mat("Ground", new Color(0.16f, 0.34f, 0.22f)));
-            GameObject apron = Prim(PrimitiveType.Cube, "Apron", env, new Vector3(0f, -0.006f, 0f), new Vector3(18f, 0.01f, 36f), Mat("Apron", new Color(0.18f, 0.42f, 0.36f)));
-            GameObject court = Prim(PrimitiveType.Cube, "Court", env, new Vector3(0f, -0.004f, 0f), new Vector3(2f * Court.DoublesHalfWidth, 0.01f, 2f * Court.HalfLength), Mat("Court", new Color(0.16f, 0.34f, 0.62f)));
+            // A soft noise breaks up the flat colour so the surfaces read as painted courts, not plastic.
+            Texture2D noise = ArtFactory.Noise("Surface Noise", 256, 6f, 0.8f);
+            Prim(PrimitiveType.Plane, "Ground", env, new Vector3(0f, -0.012f, 0f), new Vector3(10f, 1f, 10f),
+                Textured(Mat("Ground", new Color(0.16f, 0.34f, 0.22f)), noise, new Vector2(20f, 20f)));
+            GameObject apron = Prim(PrimitiveType.Cube, "Apron", env, new Vector3(0f, -0.006f, 0f), new Vector3(18f, 0.01f, 36f),
+                Textured(Mat("Apron", new Color(0.18f, 0.42f, 0.36f)), noise, new Vector2(6f, 12f)));
+            GameObject court = Prim(PrimitiveType.Cube, "Court", env, new Vector3(0f, -0.004f, 0f), new Vector3(2f * Court.DoublesHalfWidth, 0.01f, 2f * Court.HalfLength),
+                Textured(Mat("Court", new Color(0.16f, 0.34f, 0.62f)), noise, new Vector2(4f, 8f)));
 
             Material line = Mat("Line", Color.white, unlit: true);
             const float w = 0.05f, y = 0.003f, h = 0.004f;
@@ -130,6 +184,9 @@ namespace TennisArcade.Editor
             foreach (float z in new[] { -Court.ServiceLineZ, Court.ServiceLineZ })
                 Prim(PrimitiveType.Cube, "Service Line", env, new Vector3(0f, y, z), new Vector3(2f * Court.SinglesHalfWidth, h, w), line);
             Prim(PrimitiveType.Cube, "Center Service Line", env, new Vector3(0f, y, 0f), new Vector3(w, h, 2f * Court.ServiceLineZ), line);
+            // Painted logo behind BallBot's baseline, readable from the player's spot.
+            Text("Court Logo", env, new Vector3(0f, 0.004f, 12.85f), "TARGET RUSH", 8f, new Color(1f, 1f, 1f, 0.5f), 9f, 1.1f)
+                .transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
 
             // Net: the only court piece with a collider (5 cm deep so a fast ball cannot skip it).
             Transform net = new GameObject("Net").transform;
@@ -215,7 +272,7 @@ namespace TennisArcade.Editor
         {
             Transform root = new GameObject("Stadium").transform;
             var rng = new System.Random(42); // same crowd every build
-            Material seat = Mat("Stand", new Color(0.22f, 0.25f, 0.33f));
+            Material[] seats = { Mat("Stand", new Color(0.22f, 0.25f, 0.33f)), Mat("Stand Alt", new Color(0.28f, 0.32f, 0.42f)) };
             Material[] shirts =
             {
                 CrowdMat("Shirt Red", new Color(0.9f, 0.25f, 0.25f)), CrowdMat("Shirt Blue", new Color(0.25f, 0.45f, 0.95f)),
@@ -231,17 +288,31 @@ namespace TennisArcade.Editor
             Transform people = new GameObject("Crowd").transform;
             people.SetParent(root, false);
             var spectators = new System.Collections.Generic.List<Transform>();
+            var leftArms = new System.Collections.Generic.List<Transform>();
+            var rightArms = new System.Collections.Generic.List<Transform>();
             const int rows = 4;
             const float rowDepth = 0.9f, rowRise = 0.45f, spacing = 0.75f;
 
-            void Spectator(Vector3 seatTop)
+            void Spectator(Vector3 seatTop, Vector3 facing)
             {
                 if (rng.NextDouble() < 0.15) return; // empty seats look natural
                 Transform p = new GameObject("Spectator").transform;
                 p.SetParent(people, false);
-                p.localPosition = seatTop;
-                Prim(PrimitiveType.Capsule, "Body", p, new Vector3(0f, 0.42f, 0f), new Vector3(0.45f, 0.42f, 0.45f), shirts[rng.Next(shirts.Length)], castShadows: false);
+                p.SetLocalPositionAndRotation(seatTop, Quaternion.LookRotation(facing));
+                Material shirt = shirts[rng.Next(shirts.Length)];
+                Prim(PrimitiveType.Capsule, "Body", p, new Vector3(0f, 0.42f, 0f), new Vector3(0.45f, 0.42f, 0.45f), shirt, castShadows: false);
                 Prim(PrimitiveType.Sphere, "Head", p, new Vector3(0f, 0.98f, 0f), Vector3.one * 0.26f, skins[rng.Next(skins.Length)], castShadows: false);
+                // Arms on shoulder pivots: Crowd raises and waves them when the crowd cheers.
+                foreach (float s in new[] { -1f, 1f })
+                {
+                    Transform shoulder = new GameObject(s < 0 ? "Arm L" : "Arm R").transform;
+                    shoulder.SetParent(p, false);
+                    shoulder.localPosition = new Vector3(0.25f * s, 0.66f, 0f);
+                    Prim(PrimitiveType.Capsule, "Arm", shoulder, new Vector3(0f, -0.2f, 0f), new Vector3(0.12f, 0.22f, 0.12f), shirt, castShadows: false);
+                    (s < 0 ? leftArms : rightArms).Add(shoulder);
+                }
+                if (rng.NextDouble() < 0.3) // caps in team colours
+                    Prim(PrimitiveType.Cylinder, "Cap", p, new Vector3(0f, 1.09f, 0f), new Vector3(0.25f, 0.03f, 0.25f), shirts[rng.Next(shirts.Length)], castShadows: false);
                 spectators.Add(p);
             }
 
@@ -250,19 +321,19 @@ namespace TennisArcade.Editor
                 for (int r = 0; r < rows; r++)
                 {
                     float height = rowRise * (r + 1), x = side * (8.2f + r * rowDepth);
-                    Prim(PrimitiveType.Cube, "Tier", root, new Vector3(x, height / 2f, 0f), new Vector3(rowDepth, height, 27f), seat);
-                    for (float z = -13f; z <= 13f; z += spacing) Spectator(new Vector3(x, height, z));
+                    Prim(PrimitiveType.Cube, "Tier", root, new Vector3(x, height / 2f, 0f), new Vector3(rowDepth, height, 27f), seats[r % 2]);
+                    for (float z = -13f; z <= 13f; z += spacing) Spectator(new Vector3(x, height, z), new Vector3(-side, 0f, 0f));
                 }
             for (int r = 0; r < rows; r++)
             {
                 float height = rowRise * (r + 1), z = 14.2f + r * rowDepth;
-                Prim(PrimitiveType.Cube, "Tier", root, new Vector3(0f, height / 2f, z), new Vector3(20f, height, rowDepth), seat);
-                for (float x = -9.5f; x <= 9.5f; x += spacing) Spectator(new Vector3(x, height, z));
+                Prim(PrimitiveType.Cube, "Tier", root, new Vector3(0f, height / 2f, z), new Vector3(20f, height, rowDepth), seats[r % 2]);
+                for (float x = -9.5f; x <= 9.5f; x += spacing) Spectator(new Vector3(x, height, z), Vector3.back);
             }
 
             // Floodlight towers in the corners.
             Material pole = Mat("Light Pole", new Color(0.3f, 0.32f, 0.36f));
-            Material lamp = Mat("Floodlight", new Color(1f, 0.97f, 0.85f), unlit: true);
+            Material lamp = Mat("Floodlight", new Color(1f, 0.97f, 0.85f) * 3f, unlit: true); // HDR, so it blooms
             foreach (var corner in new[] { new Vector3(-12.2f, 0f, -16.5f), new Vector3(12.2f, 0f, -16.5f), new Vector3(-12.2f, 0f, 16.5f), new Vector3(12.2f, 0f, 16.5f) })
             {
                 Prim(PrimitiveType.Cylinder, "Light Pole", root, corner + Vector3.up * 4.5f, new Vector3(0.25f, 4.5f, 0.25f), pole);
@@ -278,15 +349,26 @@ namespace TennisArcade.Editor
                 Mat("Banner Orange", new Color(1f, 0.55f, 0.15f), unlit: true), Mat("Banner Cyan", new Color(0.2f, 0.85f, 1f), unlit: true),
                 Mat("Banner Magenta", new Color(0.9f, 0.3f, 0.85f), unlit: true), Mat("Banner Yellow", new Color(1f, 0.85f, 0.25f), unlit: true),
             };
+            // Made-up sponsors: a stadium with blank boards reads as unfinished.
+            string[] sponsors = { "ACE COLA", "TOPSPIN TEA", "BALLBOT INC", "SWEET SPOT", "RALLY FM", "NET NINJA", "GAME SET" };
+            var ink = new Color(0.05f, 0.07f, 0.16f);
             int b = 0;
             foreach (float side in new[] { -1f, 1f })
                 for (float z = -15f; z <= 15f; z += 5f)
-                    Prim(PrimitiveType.Cube, "Banner", root, new Vector3(side * 12.8f, 4.6f, z), new Vector3(0.05f, 1.1f, 3.6f), bannerMats[b++ % bannerMats.Length], castShadows: false);
-            Prim(PrimitiveType.Cube, "Title Board", root, new Vector3(0f, 5.3f, 19.05f), new Vector3(14f, 1.9f, 0.2f), Mat("Title Board", new Color(0.05f, 0.07f, 0.16f)));
+                {
+                    Prim(PrimitiveType.Cube, "Banner", root, new Vector3(side * 12.8f, 4.6f, z), new Vector3(0.05f, 1.1f, 3.6f), bannerMats[b % bannerMats.Length], castShadows: false);
+                    Text("Sponsor", root, new Vector3(side * 12.77f, 4.6f, z), sponsors[b % sponsors.Length], 6.5f, ink, 3.4f, 1f)
+                        .transform.localRotation = Quaternion.Euler(0f, 90f * side, 0f);
+                    b++;
+                }
+            Framed("Title Board", root, new Vector3(0f, 5.3f, 19.05f), new Vector3(14f, 1.9f, 0.2f), 0.45f,
+                Mat("Title Board", new Color(0.05f, 0.07f, 0.16f)), Mat("Board Rim Cyan", new Color(0.2f, 0.85f, 1f) * 1.4f, unlit: true), 0.12f);
             Text("Title", root, new Vector3(0f, 5.3f, 18.9f), "TARGET RUSH", 13f, new Color(1f, 0.85f, 0.25f), 14f, 1.9f);
 
             var crowd = people.gameObject.AddComponent<Crowd>();
             Set(crowd, "spectators", spectators.ToArray());
+            Set(crowd, "leftArms", leftArms.ToArray());
+            Set(crowd, "rightArms", rightArms.ToArray());
             return crowd;
         }
 
@@ -410,11 +492,12 @@ namespace TennisArcade.Editor
         {
             Transform bot = new GameObject("BallBot").transform;
             bot.SetPositionAndRotation(new Vector3(0f, 0f, 11.2f), Quaternion.Euler(0f, 180f, 0f));
+            bot.localScale = Vector3.one * 1.4f; // reads as a character from 24 m away, not a prop
 
             Material white = Mat("Bot White", new Color(0.92f, 0.93f, 0.95f));
             Material orange = Mat("Bot Orange", new Color(1f, 0.55f, 0.15f));
             Material dark = Mat("Bot Dark", new Color(0.1f, 0.11f, 0.13f));
-            Material eyeMat = Mat("Bot Eye", new Color(0.2f, 0.9f, 1f), unlit: true);
+            Material eyeMat = Mat("Bot Eye", new Color(0.2f, 0.9f, 1f) * 2.5f, unlit: true);
             var muzzle = new GameObject("Muzzle").transform;
             muzzle.SetParent(bot, false);
             Renderer leftEye, rightEye;
@@ -453,6 +536,11 @@ namespace TennisArcade.Editor
             Set(machine, "muzzle", muzzle);
             Set(machine, "barrel", barrel);
             Set(machine, "eyes", new[] { leftEye, rightEye });
+            const float eyeGlow = 2.5f; // HDR so the eyes bloom, most of all on the serve telegraph
+            Set(machine, "eyeIdle", new Color(0.2f, 0.9f, 1f) * eyeGlow);
+            Set(machine, "eyeTelegraph", new Color(1f, 0.85f, 0.1f) * eyeGlow);
+            Set(machine, "eyeHurt", new Color(1f, 0.25f, 0.25f) * eyeGlow);
+            Set(machine, "eyeHappy", new Color(0.4f, 1f, 0.4f) * eyeGlow);
             Set(machine, "playerHead", head);
             Set(machine, "racket", racket);
             Set(machine, "targets", targets);
@@ -464,6 +552,7 @@ namespace TennisArcade.Editor
         {
             Transform root = new GameObject("Targets").transform;
             Material white = Mat("Target Ring", Color.white, unlit: true);
+            Mesh band = ArtFactory.GlowBand();
             (float radius, int points, Color color, Vector3 pos)[] discs =
             {
                 (1.1f, 10, new Color(0.25f, 0.65f, 1f), new Vector3(-2f, 0.002f, 8f)),
@@ -478,13 +567,23 @@ namespace TennisArcade.Editor
                 Transform t = new GameObject($"Floor Target {points}").transform;
                 t.SetParent(root, false);
                 t.localPosition = pos;
-                Material mat = Mat($"Target {points}", color, unlit: true);
+                Material mat = Mat($"Target {points}", color * 1.1f, unlit: true);
                 Prim(PrimitiveType.Cylinder, "Disc", t, Vector3.zero, new Vector3(2f * radius, 0.002f, 2f * radius), mat, castShadows: false);
                 Prim(PrimitiveType.Cylinder, "Ring", t, new Vector3(0f, 0.0005f, 0f), new Vector3(1.3f * radius, 0.002f, 1.3f * radius), white, castShadows: false);
                 Prim(PrimitiveType.Cylinder, "Bull", t, new Vector3(0f, 0.001f, 0f), new Vector3(1.0f * radius, 0.002f, 1.0f * radius), mat, castShadows: false);
-                Text("Points", t, new Vector3(0f, 0.02f, 0f), points.ToString(), 2.2f * radius, Color.white, 2f, 1f)
-                    .transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                // A low glowing wall around the disc and a standing number: flat discs vanish at a 20 m grazing angle.
+                var glow = new GameObject("Glow");
+                glow.transform.SetParent(t, false);
+                glow.transform.localScale = new Vector3(2f * radius, 0.45f, 2f * radius);
+                glow.AddComponent<MeshFilter>().sharedMesh = band;
+                var glowRenderer = glow.AddComponent<MeshRenderer>();
+                glowRenderer.sharedMaterial = GlowMat($"Target Glow {points}", color * 1.6f);
+                glowRenderer.shadowCastingMode = ShadowCastingMode.Off;
+                TextMeshPro label = Text("Points", t, new Vector3(0f, 0.75f, 0f), points.ToString(), 4f, Color.white, 2f, 1f);
+                label.outlineWidth = 0.25f;
+                label.outlineColor = new Color32(0, 0, 0, 220);
                 floor[i] = TargetComponent(t.gameObject, false, false, points, radius, color);
+                Set(floor[i], "pulse", glow.transform);
             }
 
             var orbs = new Target[3];
@@ -502,7 +601,7 @@ namespace TennisArcade.Editor
         private static Target Orb(Transform parent, string name, float radius, int points, Color color, bool golden)
         {
             GameObject orb = Prim(PrimitiveType.Sphere, name, parent, new Vector3(0f, 2f, 6f), Vector3.one * (2f * radius),
-                Mat(golden ? "Orb Golden" : "Orb", color), keepCollider: true);
+                Mat(golden ? "Orb Golden" : "Orb", color, emission: color * (golden ? 1.2f : 0.7f)), keepCollider: true);
             orb.GetComponent<SphereCollider>().isTrigger = true;
             var body = orb.AddComponent<Rigidbody>();
             body.isKinematic = true;
@@ -558,7 +657,8 @@ namespace TennisArcade.Editor
             Transform board = new GameObject("Scoreboard").transform;
             board.SetParent(hud.transform, false);
             board.localPosition = new Vector3(0f, 3.6f, 0.3f);
-            Prim(PrimitiveType.Cube, "Panel", board, new Vector3(0f, 0f, 0.15f), new Vector3(5.4f, 2.3f, 0.1f), Mat("Scoreboard", new Color(0.05f, 0.07f, 0.16f)));
+            Framed("Panel", board, new Vector3(0f, 0f, 0.15f), new Vector3(5.4f, 2.3f, 0.1f), 0.4f,
+                Mat("Scoreboard", new Color(0.05f, 0.07f, 0.16f)), Mat("Board Rim Gold", new Color(1f, 0.75f, 0.2f) * 1.4f, unlit: true), 0.1f);
             TextMeshPro score = Text("Score", board, new Vector3(0f, 0.35f, 0f), "0", 11f, Color.white, 5f, 1.4f);
             TextMeshPro time = Text("Time", board, new Vector3(0f, -0.65f, 0f), "1:00", 5.5f, Color.white, 5f, 0.8f);
             TextMeshPro combo = Text("Combo", board, new Vector3(0f, 1.7f, 0f), "", 6.5f, new Color(0.55f, 0.95f, 1f), 10f, 1f);
@@ -574,14 +674,19 @@ namespace TennisArcade.Editor
 
             // Three result "stars" (spinning gems) in the gap the results text leaves under the score.
             Material gem = Mat("Star", Color.white, unlit: true);
+            Mesh starMesh = ArtFactory.Star();
             var stars = new Renderer[3];
             for (int i = 0; i < stars.Length; i++)
-                stars[i] = Prim(PrimitiveType.Cube, $"Star {i + 1}", hud.transform, new Vector3(-0.32f + 0.32f * i, 1.86f, PlayerZ + 2.58f),
-                    Vector3.one * 0.13f, gem, castShadows: false, rotation: Quaternion.Euler(0f, 0f, 45f)).GetComponent<Renderer>();
+            {
+                GameObject star = Prim(PrimitiveType.Cube, $"Star {i + 1}", hud.transform, new Vector3(-0.32f + 0.32f * i, 1.86f, PlayerZ + 2.58f),
+                    Vector3.one * 0.2f, gem, castShadows: false);
+                star.GetComponent<MeshFilter>().sharedMesh = starMesh;
+                stars[i] = star.GetComponent<Renderer>();
+            }
             Set(hud, "stars", stars);
             // Dark backing card so the far scoreboard never shows through the results text.
-            GameObject panel = Prim(PrimitiveType.Cube, "Results Panel", hud.transform, new Vector3(0f, 1.92f, PlayerZ + 2.7f),
-                new Vector3(2.4f, 1.3f, 0.04f), Mat("Results Panel", new Color(0.04f, 0.06f, 0.14f)), castShadows: false);
+            GameObject panel = Framed("Results Panel", hud.transform, new Vector3(0f, 1.92f, PlayerZ + 2.7f), new Vector3(2.4f, 1.3f, 0.04f), 0.18f,
+                Mat("Results Panel", new Color(0.04f, 0.06f, 0.14f)), Mat("Board Rim Cyan", new Color(0.2f, 0.85f, 1f) * 1.4f, unlit: true), 0.05f, castShadows: false);
             panel.SetActive(false);
             Set(hud, "resultsPanel", panel);
 
@@ -617,7 +722,7 @@ namespace TennisArcade.Editor
                 UnityEventTools.AddIntPersistentListener(button.onPressed, game.StartGame, i);
             }
 
-            HitButton hand = Button("Hand", menu.transform, new Vector3(0.95f, 1.0f, 0.55f), "RIGHT\nHAND", new Color(0.6f, 0.65f, 0.75f), racket, feedback);
+            HitButton hand = Button("Hand", menu.transform, new Vector3(0.95f, 1.0f, 0.55f), "RIGHT\nHAND", new Color(0.35f, 0.45f, 0.8f), racket, feedback);
             UnityEventTools.AddPersistentListener(hand.onPressed, game.ToggleHand);
             HitButton court = Button("Court", menu.transform, new Vector3(-0.95f, 1.0f, 0.55f), "COURT\nHARD", new Color(0.85f, 0.6f, 0.4f), racket, feedback);
             UnityEventTools.AddPersistentListener(court.onPressed, game.CycleCourt);
@@ -630,7 +735,7 @@ namespace TennisArcade.Editor
             results.transform.position = new Vector3(0f, 0f, PlayerZ);
             HitButton retry = Button("RETRY", results.transform, new Vector3(-0.3f, 1.2f, 0.75f), "RETRY", new Color(0.4f, 0.95f, 0.45f), racket, feedback);
             UnityEventTools.AddPersistentListener(retry.onPressed, game.Retry);
-            HitButton menu = Button("MENU", results.transform, new Vector3(0.3f, 1.2f, 0.75f), "MENU", new Color(0.6f, 0.65f, 0.75f), racket, feedback);
+            HitButton menu = Button("MENU", results.transform, new Vector3(0.3f, 1.2f, 0.75f), "MENU", new Color(0.35f, 0.45f, 0.8f), racket, feedback);
             UnityEventTools.AddPersistentListener(menu.onPressed, game.GoToMenu);
             results.SetActive(false);
             return results;
@@ -641,8 +746,16 @@ namespace TennisArcade.Editor
             var root = new GameObject($"Button {name}");
             root.transform.SetParent(parent, false);
             root.transform.localPosition = localPos;
+            // Rounded "candy" button: a bright cap on a darker lip, white label with an outline.
+            Mesh rounded = ArtFactory.RoundedSlab(0.34f, 0.26f, 0.16f, 0.07f);
             GameObject body = Prim(PrimitiveType.Cube, "Body", root.transform, Vector3.zero, new Vector3(0.34f, 0.26f, 0.16f), Mat($"Button {name}", color));
-            TextMeshPro text = Text("Label", root.transform, new Vector3(0f, 0f, -0.085f), label, 0.55f, new Color(0.05f, 0.05f, 0.1f), 0.34f, 0.26f);
+            body.GetComponent<MeshFilter>().sharedMesh = rounded;
+            GameObject lip = Prim(PrimitiveType.Cube, "Lip", body.transform, new Vector3(0f, -0.12f, 0.2f), new Vector3(1f, 1f, 0.8f),
+                Mat($"Button {name} Lip", new Color(color.r * 0.55f, color.g * 0.55f, color.b * 0.55f)));
+            lip.GetComponent<MeshFilter>().sharedMesh = rounded;
+            TextMeshPro text = Text("Label", root.transform, new Vector3(0f, 0f, -0.085f), label, 0.55f, Color.white, 0.34f, 0.26f);
+            text.outlineWidth = 0.3f;
+            text.outlineColor = new Color32(10, 12, 30, 255);
 
             var button = root.AddComponent<HitButton>();
             Set(button, "racket", racket);
@@ -690,7 +803,7 @@ namespace TennisArcade.Editor
             return d;
         }
 
-        private static Material Mat(string name, Color color, bool unlit = false)
+        private static Material Mat(string name, Color color, bool unlit = false, Color? emission = null)
         {
             string path = $"{Root}/Materials/{name}.mat";
             Shader shader = Shader.Find(unlit ? "Universal Render Pipeline/Unlit" : "Universal Render Pipeline/Lit");
@@ -702,7 +815,45 @@ namespace TennisArcade.Editor
             }
             mat.shader = shader;
             mat.SetColor("_BaseColor", color);
-            if (!unlit) mat.SetFloat("_Smoothness", 0.25f);
+            if (!unlit)
+            {
+                mat.SetFloat("_Smoothness", 0.25f);
+                if (emission.HasValue)
+                {
+                    mat.EnableKeyword("_EMISSION");
+                    mat.SetColor("_EmissionColor", emission.Value);
+                    mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+                }
+                else mat.DisableKeyword("_EMISSION");
+            }
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static Material Textured(Material mat, Texture texture, Vector2 tiling)
+        {
+            mat.SetTexture("_BaseMap", texture);
+            mat.SetTextureScale("_BaseMap", tiling);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        /// <summary>Additive, double-sided, vertex-alpha material for the target glow bands.</summary>
+        private static Material GlowMat(string name, Color color)
+        {
+            Material mat = ParticleMat(name);
+            mat.SetColor("_BaseColor", color);
+            mat.SetFloat("_Surface", 1f);
+            mat.SetFloat("_Blend", 2f); // additive
+            mat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+            mat.SetFloat("_DstBlend", (float)BlendMode.One);
+            mat.SetFloat("_SrcBlendAlpha", (float)BlendMode.One);
+            mat.SetFloat("_DstBlendAlpha", (float)BlendMode.One);
+            mat.SetFloat("_ZWrite", 0f);
+            mat.SetFloat("_Cull", (float)CullMode.Off);
+            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            mat.SetOverrideTag("RenderType", "Transparent");
+            mat.renderQueue = (int)RenderQueue.Transparent;
             EditorUtility.SetDirty(mat);
             return mat;
         }
@@ -724,8 +875,8 @@ namespace TennisArcade.Editor
                 AssetDatabase.CreateAsset(mat, path);
             }
             mat.SetFloat("_SunSize", 0.05f);
-            mat.SetFloat("_AtmosphereThickness", 1.25f);
-            mat.SetColor("_SkyTint", new Color(0.55f, 0.62f, 0.85f));
+            mat.SetFloat("_AtmosphereThickness", 0.9f); // thinner air keeps the sky blue instead of olive under the grade
+            mat.SetColor("_SkyTint", new Color(0.42f, 0.58f, 0.95f));
             mat.SetColor("_GroundColor", new Color(0.32f, 0.3f, 0.3f));
             mat.SetFloat("_Exposure", 1.15f);
             EditorUtility.SetDirty(mat);
@@ -788,6 +939,32 @@ namespace TennisArcade.Editor
                 renderer.sharedMaterials = mats;
                 Debug.Log($"[TennisArcade] model {name}: bounds {renderer.bounds.size} centre {renderer.bounds.center - parent.position}");
             }
+            return go;
+        }
+
+        /// <summary>Rounded panel on a slightly larger glowing rim. Returns the root that holds both.</summary>
+        private static GameObject Framed(string name, Transform parent, Vector3 localPos, Vector3 size, float radius, Material fill, Material rim,
+            float rimWidth, bool castShadows = true)
+        {
+            var root = new GameObject(name);
+            root.transform.SetParent(parent, false);
+            root.transform.localPosition = localPos;
+            Slab("Fill", root.transform, Vector3.zero, size, radius, fill, castShadows);
+            var rimSize = new Vector3(size.x + 2f * rimWidth, size.y + 2f * rimWidth, size.z * 0.6f);
+            Slab("Rim", root.transform, new Vector3(0f, 0f, size.z * 0.3f), rimSize, radius + rimWidth, rim, false);
+            return root;
+        }
+
+        private static GameObject Slab(string name, Transform parent, Vector3 localPos, Vector3 size, float radius, Material mat, bool castShadows)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localScale = size;
+            go.AddComponent<MeshFilter>().sharedMesh = ArtFactory.RoundedSlab(size.x, size.y, size.z, radius);
+            var renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = mat;
+            renderer.shadowCastingMode = castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
             return go;
         }
 

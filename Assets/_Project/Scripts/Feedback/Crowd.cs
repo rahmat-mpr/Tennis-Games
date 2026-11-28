@@ -6,6 +6,8 @@ namespace TennisArcade
     public class Crowd : MonoBehaviour
     {
         [SerializeField] private Transform[] spectators;
+        [SerializeField] private Transform[] leftArms;  // shoulder pivots, same order as spectators
+        [SerializeField] private Transform[] rightArms;
         [SerializeField] private float idleSway = 0.02f;
         [SerializeField] private float cheerBounce = 0.3f;
         [SerializeField] private float excitementDecay = 0.55f;
@@ -70,12 +72,21 @@ namespace TennisArcade
             _excitement = Mathf.MoveTowards(_excitement, 0f, excitementDecay * Time.deltaTime);
 
             float t = Time.time;
+            bool arms = leftArms != null && leftArms.Length == spectators.Length && rightArms != null && rightArms.Length == spectators.Length;
             for (int i = 0; i < spectators.Length; i++)
             {
                 float phase = _phases[i];
                 float sway = Mathf.Sin(t * 1.4f + phase) * idleSway;
                 float bounce = Mathf.Abs(Mathf.Sin(t * (8f + phase) + phase)) * cheerBounce * _excitement;
                 spectators[i].localPosition = _basePositions[i] + Vector3.up * (sway + bounce);
+                if (!arms) continue;
+
+                // Arms rest at the sides, rise and wave as excitement builds; the phase staggers who reacts first.
+                float raise = Mathf.Clamp01(_excitement * 1.8f - phase * 0.05f);
+                float wave = Mathf.Sin(t * 9f + phase * 3f) * 20f;
+                float angle = Mathf.Lerp(8f + sway * 100f, 150f + wave, raise);
+                leftArms[i].localRotation = Quaternion.Euler(0f, 0f, -angle);
+                rightArms[i].localRotation = Quaternion.Euler(0f, 0f, angle);
             }
         }
     }

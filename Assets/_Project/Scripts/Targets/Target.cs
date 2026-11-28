@@ -12,6 +12,7 @@ namespace TennisArcade
         [SerializeField] private Color color = Color.white;
         [SerializeField] private float moveAmplitude = 1.5f;
         [SerializeField] private float moveSpeed = 1.2f;
+        [SerializeField] private Transform pulse; // floor targets: glow band that breathes so it catches the eye
 
         public bool IsFloating => floating;
         public bool IsGolden => golden;
@@ -23,6 +24,12 @@ namespace TennisArcade
         private Vector3 _basePosition;
         private bool _moving;
         private float _phase;
+        private Vector3 _pulseScale;
+
+        private void Awake()
+        {
+            if (pulse) _pulseScale = pulse.localScale;
+        }
 
         public void Place(Vector3 position, bool moving)
         {
@@ -50,7 +57,11 @@ namespace TennisArcade
 
         private void Update()
         {
-            if (!floating) return;
+            if (!floating)
+            {
+                if (pulse) pulse.localScale = Vector3.Scale(_pulseScale, new Vector3(1f, 1f + 0.3f * Mathf.Sin(Time.time * 3f + _phase), 1f));
+                return;
+            }
             float time = Time.time * moveSpeed + _phase;
             Vector3 offset = Vector3.up * (Mathf.Sin(time * 1.7f) * 0.12f);
             if (_moving) offset += Vector3.right * (Mathf.Sin(time) * moveAmplitude);

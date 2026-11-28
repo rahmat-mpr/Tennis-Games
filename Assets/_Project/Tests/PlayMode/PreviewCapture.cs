@@ -6,6 +6,7 @@ using System.Reflection;
 using NUnit.Framework;
 using Unity.Collections;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 
@@ -29,6 +30,9 @@ namespace TennisArcade.Capture
             if (string.IsNullOrEmpty(dir)) Assert.Ignore("Set TENNIS_CAPTURE_DIR to record a preview.");
             Directory.CreateDirectory(dir);
             LogAssert.ignoreFailingMessages = true; // no headset: OpenXR logs init errors
+            // Render like the Windows build, which defaults to the top quality level (HDR, long shadows).
+            int savedQuality = QualitySettings.GetQualityLevel();
+            QualitySettings.SetQualityLevel(QualitySettings.names.Length - 1, true);
 
             SceneManager.LoadScene("TennisArcade");
             yield return null;
@@ -51,7 +55,10 @@ namespace TennisArcade.Capture
             player.Head = head;
             player.Racket = UnityEngine.Object.FindAnyObjectByType<Racket>();
 
-            var rt = new RenderTexture(1280, 720, 24) { antiAliasing = 4 };
+            // URP renders straight into a camera's target texture format, so an 8-bit target would mean no HDR and no bloom.
+            // Render HDR, then blit into an sRGB 8-bit texture for the JPG.
+            var rt = new RenderTexture(1280, 720, 24, RenderTextureFormat.DefaultHDR) { antiAliasing = 4 };
+            var ldr = new RenderTexture(1280, 720, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             var frame = new Texture2D(1280, 720, TextureFormat.RGB24, false);
             Camera wide = MakeCamera("Capture Wide", new Vector3(0f, 3.2f, -17.5f), new Vector3(0f, 0.8f, 2f), 55f, rt);
             Camera shoulder = MakeCamera("Capture Shoulder", new Vector3(-0.9f, 2.0f, -14.6f), new Vector3(0.4f, 0.9f, -3f), 62f, rt);
@@ -90,7 +97,8 @@ namespace TennisArcade.Capture
                 Camera cam = game.Current is GameManager.State.Ending or GameManager.State.Results ? results
                     : i < 3 * Fps ? wide : shoulder;
                 cam.Render();
-                RenderTexture.active = rt;
+                Graphics.Blit(rt, ldr);
+                RenderTexture.active = ldr;
                 frame.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
                 frame.Apply(false);
                 RenderTexture.active = null;
@@ -100,6 +108,7 @@ namespace TennisArcade.Capture
             AudioRenderer.Stop();
             Time.captureFramerate = 0;
             PlayerPrefs.SetInt("court", savedCourt);
+            QualitySettings.SetQualityLevel(savedQuality, true);
             WriteWav(Path.Combine(dir, "audio.wav"), audio, channels, AudioSettings.outputSampleRate);
             Debug.Log($"[TennisArcade] Preview frames + audio.wav written to {dir} ({audio.Count / channels} sample frames)");
         }
@@ -121,6 +130,7 @@ namespace TennisArcade.Capture
             cam.transform.SetPositionAndRotation(position, Quaternion.LookRotation(lookAt - position));
             cam.fieldOfView = fov;
             cam.targetTexture = target;
+            cam.GetUniversalAdditionalCameraData().renderPostProcessing = true;
             cam.enabled = false; // rendered manually
             return cam;
         }
