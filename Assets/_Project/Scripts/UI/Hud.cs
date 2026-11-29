@@ -3,10 +3,11 @@ using UnityEngine;
 
 namespace TennisArcade
 {
-    /// <summary>World-space scoreboard over the net plus a message line and results near the player. No canvas, no UI raycasts.</summary>
+    /// <summary>Score on the stadium's big screen plus a message line and results near the player. No canvas, no UI raycasts.</summary>
     public class Hud : MonoBehaviour
     {
         [SerializeField] private GameObject scoreboard;
+        [SerializeField] private GameObject idleScreen;
         [SerializeField] private TMP_Text scoreText;
         [SerializeField] private TMP_Text comboText;
         [SerializeField] private TMP_Text timeText;
@@ -35,7 +36,12 @@ namespace TennisArcade
             ShowStars(false);
         }
 
-        public void ShowScoreboard(bool visible) => scoreboard.SetActive(visible);
+        /// <summary>The big screen shows the live score during a round and the title otherwise.</summary>
+        public void ShowScoreboard(bool visible)
+        {
+            scoreboard.SetActive(visible);
+            idleScreen.SetActive(!visible);
+        }
 
         public void SetScore(int score) => scoreText.text = score.ToString("N0");
 

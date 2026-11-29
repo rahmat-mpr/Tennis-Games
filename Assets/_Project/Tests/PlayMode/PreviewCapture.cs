@@ -60,7 +60,7 @@ namespace TennisArcade.Capture
             var rt = new RenderTexture(1280, 720, 24, RenderTextureFormat.DefaultHDR) { antiAliasing = 4 };
             var ldr = new RenderTexture(1280, 720, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             var frame = new Texture2D(1280, 720, TextureFormat.RGB24, false);
-            Camera wide = MakeCamera("Capture Wide", new Vector3(0f, 3.2f, -17.5f), new Vector3(0f, 0.8f, 2f), 55f, rt);
+            Camera wide = MakeCamera("Capture Wide", new Vector3(0f, 3.4f, -15f), new Vector3(0f, 0.8f, 2f), 60f, rt);
             Camera shoulder = MakeCamera("Capture Shoulder", new Vector3(-0.9f, 2.0f, -14.6f), new Vector3(0.4f, 0.9f, -3f), 62f, rt);
             Camera results = MakeCamera("Capture Results", new Vector3(0f, 1.75f, -13.3f), new Vector3(0f, 1.85f, -10f), 60f, rt);
 

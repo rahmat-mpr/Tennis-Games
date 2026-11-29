@@ -15,7 +15,7 @@ namespace TennisArcade.Editor
     /// Builds the whole game scene from primitives so it is reproducible from code and reviewable in a diff.
     /// Tools ▸ Tennis Arcade ▸ Build Scene  (re-run any time; it overwrites the scene and updates the assets).
     /// </summary>
-    public static class SceneBuilder
+    public static partial class SceneBuilder
     {
         private const string Root = "Assets/_Project";
         private const string ScenePath = Root + "/Scenes/TennisArcade.unity";
@@ -105,7 +105,7 @@ namespace TennisArcade.Editor
             sun.intensity = 1.2f;
             sun.color = new Color(1f, 0.88f, 0.72f); // late-afternoon warmth
             sun.shadows = LightShadows.Soft;
-            sun.transform.rotation = Quaternion.Euler(32f, -35f, 0f);
+            sun.transform.rotation = Quaternion.Euler(70f, -35f, 0f); // high enough that the roofs shade the stands, not the court
 
             RenderSettings.skybox = SkyMat();
             RenderSettings.ambientMode = AmbientMode.Trilight;
@@ -207,13 +207,6 @@ namespace TennisArcade.Editor
                 Prim(PrimitiveType.Cube, "Strand V", net, new Vector3(x, Court.NetHeightCenter / 2f, 0f), new Vector3(0.008f, Court.NetHeightCenter, 0.008f), strand, castShadows: false);
             Prim(PrimitiveType.Cube, "Net Tape", net, new Vector3(0f, Court.NetHeightCenter + 0.03f, 0f), new Vector3(2f * Court.NetHalfWidth, 0.06f, 0.03f), line);
 
-            // Low stadium walls give the eye depth and a horizon to lock on to (comfort).
-            Material wall = Mat("Wall", new Color(0.1f, 0.13f, 0.25f));
-            Prim(PrimitiveType.Cube, "Back Wall", env, new Vector3(0f, 2f, 19f), new Vector3(30f, 4f, 0.3f), wall);
-            Prim(PrimitiveType.Cube, "Front Wall", env, new Vector3(0f, 2f, -19f), new Vector3(30f, 4f, 0.3f), wall);
-            Prim(PrimitiveType.Cube, "Left Wall", env, new Vector3(-13f, 2f, 0f), new Vector3(0.3f, 4f, 38f), wall);
-            Prim(PrimitiveType.Cube, "Right Wall", env, new Vector3(13f, 2f, 0f), new Vector3(0.3f, 4f, 38f), wall);
-
             // Player spot marker so people know where to stand.
             Prim(PrimitiveType.Cylinder, "Stand Here", env, new Vector3(0f, 0.004f, PlayerZ), new Vector3(0.6f, 0.002f, 0.6f), Mat("Stand Marker", new Color(1f, 0.85f, 0.25f), unlit: true));
             return (court.GetComponent<Renderer>(), apron.GetComponent<Renderer>());
@@ -265,111 +258,6 @@ namespace TennisArcade.Editor
             s.dustColor = dust;
             EditorUtility.SetDirty(s);
             return s;
-        }
-
-        /// <summary>Tiered stands with a bouncing crowd, floodlight towers, banners and the title board.</summary>
-        private static Crowd BuildStadium()
-        {
-            Transform root = new GameObject("Stadium").transform;
-            var rng = new System.Random(42); // same crowd every build
-            Material[] seats = { Mat("Stand", new Color(0.22f, 0.25f, 0.33f)), Mat("Stand Alt", new Color(0.28f, 0.32f, 0.42f)) };
-            Material[] shirts =
-            {
-                CrowdMat("Shirt Red", new Color(0.9f, 0.25f, 0.25f)), CrowdMat("Shirt Blue", new Color(0.25f, 0.45f, 0.95f)),
-                CrowdMat("Shirt Yellow", new Color(1f, 0.82f, 0.25f)), CrowdMat("Shirt Green", new Color(0.3f, 0.8f, 0.4f)),
-                CrowdMat("Shirt White", new Color(0.92f, 0.92f, 0.95f)), CrowdMat("Shirt Purple", new Color(0.6f, 0.35f, 0.9f)),
-            };
-            Material[] skins =
-            {
-                CrowdMat("Skin Light", new Color(0.96f, 0.8f, 0.68f)), CrowdMat("Skin Mid", new Color(0.8f, 0.6f, 0.44f)),
-                CrowdMat("Skin Dark", new Color(0.45f, 0.32f, 0.24f)),
-            };
-
-            Transform people = new GameObject("Crowd").transform;
-            people.SetParent(root, false);
-            var spectators = new System.Collections.Generic.List<Transform>();
-            var leftArms = new System.Collections.Generic.List<Transform>();
-            var rightArms = new System.Collections.Generic.List<Transform>();
-            const int rows = 4;
-            const float rowDepth = 0.9f, rowRise = 0.45f, spacing = 0.75f;
-
-            void Spectator(Vector3 seatTop, Vector3 facing)
-            {
-                if (rng.NextDouble() < 0.15) return; // empty seats look natural
-                Transform p = new GameObject("Spectator").transform;
-                p.SetParent(people, false);
-                p.SetLocalPositionAndRotation(seatTop, Quaternion.LookRotation(facing));
-                Material shirt = shirts[rng.Next(shirts.Length)];
-                Prim(PrimitiveType.Capsule, "Body", p, new Vector3(0f, 0.42f, 0f), new Vector3(0.45f, 0.42f, 0.45f), shirt, castShadows: false);
-                Prim(PrimitiveType.Sphere, "Head", p, new Vector3(0f, 0.98f, 0f), Vector3.one * 0.26f, skins[rng.Next(skins.Length)], castShadows: false);
-                // Arms on shoulder pivots: Crowd raises and waves them when the crowd cheers.
-                foreach (float s in new[] { -1f, 1f })
-                {
-                    Transform shoulder = new GameObject(s < 0 ? "Arm L" : "Arm R").transform;
-                    shoulder.SetParent(p, false);
-                    shoulder.localPosition = new Vector3(0.25f * s, 0.66f, 0f);
-                    Prim(PrimitiveType.Capsule, "Arm", shoulder, new Vector3(0f, -0.2f, 0f), new Vector3(0.12f, 0.22f, 0.12f), shirt, castShadows: false);
-                    (s < 0 ? leftArms : rightArms).Add(shoulder);
-                }
-                if (rng.NextDouble() < 0.3) // caps in team colours
-                    Prim(PrimitiveType.Cylinder, "Cap", p, new Vector3(0f, 1.09f, 0f), new Vector3(0.25f, 0.03f, 0.25f), shirts[rng.Next(shirts.Length)], castShadows: false);
-                spectators.Add(p);
-            }
-
-            // Side stands run along the court; the back stand sits behind BallBot.
-            foreach (float side in new[] { -1f, 1f })
-                for (int r = 0; r < rows; r++)
-                {
-                    float height = rowRise * (r + 1), x = side * (8.2f + r * rowDepth);
-                    Prim(PrimitiveType.Cube, "Tier", root, new Vector3(x, height / 2f, 0f), new Vector3(rowDepth, height, 27f), seats[r % 2]);
-                    for (float z = -13f; z <= 13f; z += spacing) Spectator(new Vector3(x, height, z), new Vector3(-side, 0f, 0f));
-                }
-            for (int r = 0; r < rows; r++)
-            {
-                float height = rowRise * (r + 1), z = 14.2f + r * rowDepth;
-                Prim(PrimitiveType.Cube, "Tier", root, new Vector3(0f, height / 2f, z), new Vector3(20f, height, rowDepth), seats[r % 2]);
-                for (float x = -9.5f; x <= 9.5f; x += spacing) Spectator(new Vector3(x, height, z), Vector3.back);
-            }
-
-            // Floodlight towers in the corners.
-            Material pole = Mat("Light Pole", new Color(0.3f, 0.32f, 0.36f));
-            Material lamp = Mat("Floodlight", new Color(1f, 0.97f, 0.85f) * 3f, unlit: true); // HDR, so it blooms
-            foreach (var corner in new[] { new Vector3(-12.2f, 0f, -16.5f), new Vector3(12.2f, 0f, -16.5f), new Vector3(-12.2f, 0f, 16.5f), new Vector3(12.2f, 0f, 16.5f) })
-            {
-                Prim(PrimitiveType.Cylinder, "Light Pole", root, corner + Vector3.up * 4.5f, new Vector3(0.25f, 4.5f, 0.25f), pole);
-                Vector3 toCourt = -corner;
-                toCourt.y = 0f;
-                Prim(PrimitiveType.Cube, "Floodlight", root, corner + Vector3.up * 9.3f, new Vector3(2.2f, 1.2f, 0.3f), lamp,
-                    castShadows: false, rotation: Quaternion.LookRotation(toCourt) * Quaternion.Euler(25f, 0f, 0f));
-            }
-
-            // Banners above the side walls and a title board over the back stand.
-            Material[] bannerMats =
-            {
-                Mat("Banner Orange", new Color(1f, 0.55f, 0.15f), unlit: true), Mat("Banner Cyan", new Color(0.2f, 0.85f, 1f), unlit: true),
-                Mat("Banner Magenta", new Color(0.9f, 0.3f, 0.85f), unlit: true), Mat("Banner Yellow", new Color(1f, 0.85f, 0.25f), unlit: true),
-            };
-            // Made-up sponsors: a stadium with blank boards reads as unfinished.
-            string[] sponsors = { "ACE COLA", "TOPSPIN TEA", "BALLBOT INC", "SWEET SPOT", "RALLY FM", "NET NINJA", "GAME SET" };
-            var ink = new Color(0.05f, 0.07f, 0.16f);
-            int b = 0;
-            foreach (float side in new[] { -1f, 1f })
-                for (float z = -15f; z <= 15f; z += 5f)
-                {
-                    Prim(PrimitiveType.Cube, "Banner", root, new Vector3(side * 12.8f, 4.6f, z), new Vector3(0.05f, 1.1f, 3.6f), bannerMats[b % bannerMats.Length], castShadows: false);
-                    Text("Sponsor", root, new Vector3(side * 12.77f, 4.6f, z), sponsors[b % sponsors.Length], 6.5f, ink, 3.4f, 1f)
-                        .transform.localRotation = Quaternion.Euler(0f, 90f * side, 0f);
-                    b++;
-                }
-            Framed("Title Board", root, new Vector3(0f, 5.3f, 19.05f), new Vector3(14f, 1.9f, 0.2f), 0.45f,
-                Mat("Title Board", new Color(0.05f, 0.07f, 0.16f)), Mat("Board Rim Cyan", new Color(0.2f, 0.85f, 1f) * 1.4f, unlit: true), 0.12f);
-            Text("Title", root, new Vector3(0f, 5.3f, 18.9f), "TARGET RUSH", 13f, new Color(1f, 0.85f, 0.25f), 14f, 1.9f);
-
-            var crowd = people.gameObject.AddComponent<Crowd>();
-            Set(crowd, "spectators", spectators.ToArray());
-            Set(crowd, "leftArms", leftArms.ToArray());
-            Set(crowd, "rightArms", rightArms.ToArray());
-            return crowd;
         }
 
         private static (Transform head, Transform right, Transform left) BuildRig()
@@ -654,16 +542,20 @@ namespace TennisArcade.Editor
         private static (Hud hud, TMP_Text highScores, Transform scoreAnchor) BuildHud()
         {
             var hud = new GameObject("Hud").AddComponent<Hud>();
+            // The score lives on the stadium's big screen (built by BuildStadium), so nothing floats over the court.
+            Vector3 screenFront = BigScreen + new Vector3(0f, 0f, -0.15f);
+            TextMeshPro title = Text("Big Screen Title", hud.transform, screenFront, "TARGET RUSH", 18f, new Color(1f, 0.85f, 0.25f), BigScreenSize.x - 1f, 2.6f);
             Transform board = new GameObject("Scoreboard").transform;
             board.SetParent(hud.transform, false);
-            board.localPosition = new Vector3(0f, 3.6f, 0.3f);
-            Framed("Panel", board, new Vector3(0f, 0f, 0.15f), new Vector3(5.4f, 2.3f, 0.1f), 0.4f,
-                Mat("Scoreboard", new Color(0.05f, 0.07f, 0.16f)), Mat("Board Rim Gold", new Color(1f, 0.75f, 0.2f) * 1.4f, unlit: true), 0.1f);
-            TextMeshPro score = Text("Score", board, new Vector3(0f, 0.35f, 0f), "0", 11f, Color.white, 5f, 1.4f);
-            TextMeshPro time = Text("Time", board, new Vector3(0f, -0.65f, 0f), "1:00", 5.5f, Color.white, 5f, 0.8f);
-            TextMeshPro combo = Text("Combo", board, new Vector3(0f, 1.7f, 0f), "", 6.5f, new Color(0.55f, 0.95f, 1f), 10f, 1f);
-            combo.outlineWidth = 0.25f;
-            combo.outlineColor = new Color32(0, 0, 0, 255);
+            board.localPosition = screenFront;
+            var label = new Color(1f, 0.8f, 0.3f);
+            Text("Score Label", board, new Vector3(-2.3f, 1.3f, 0f), "SCORE", 6f, label, 8.6f, 0.7f);
+            Text("Time Label", board, new Vector3(4.5f, 1.3f, 0f), "TIME LEFT", 6f, label, 4.2f, 0.7f);
+            TextMeshPro score = Text("Score", board, new Vector3(-2.3f, 0.05f, 0f), "0", 20f, Color.white, 8.6f, 2.2f);
+            TextMeshPro time = Text("Time", board, new Vector3(4.5f, 0.05f, 0f), "1:00", 14f, Color.white, 4.2f, 1.6f);
+            TextMeshPro combo = Text("Combo", board, new Vector3(0f, -1.4f, 0f), "", 7.5f, new Color(0.55f, 0.95f, 1f), 13f, 0.8f);
+            Prim(PrimitiveType.Cube, "Divider", board, new Vector3(2.2f, 0.25f, 0.05f), new Vector3(0.08f, 2.4f, 0.02f),
+                Mat("Board Rim Gold", new Color(1f, 0.75f, 0.2f) * 1.4f, unlit: true), castShadows: false);
 
             TextMeshPro message = Text("Message", hud.transform, new Vector3(0f, 1.8f, PlayerZ + 3.2f), "", 2.6f, Color.white, 4f, 1f);
             message.outlineWidth = 0.15f;
@@ -691,6 +583,7 @@ namespace TennisArcade.Editor
             Set(hud, "resultsPanel", panel);
 
             Set(hud, "scoreboard", board.gameObject);
+            Set(hud, "idleScreen", title.gameObject);
             Set(hud, "scoreText", score);
             Set(hud, "timeText", time);
             Set(hud, "comboText", combo);

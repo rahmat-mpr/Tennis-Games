@@ -182,6 +182,83 @@ namespace TennisArcade.Editor
             return mesh;
         }
 
+        // ------------------------------------------------------------ flat 2D shapes (facing -Z, z = 0), not saved
+
+        /// <summary>Ring segment between two radii; inner 0 gives a pie slice, 0..360 a full disc or ring.</summary>
+        public static Mesh FlatArc(float inner, float outer, float fromDeg, float toDeg, int segments = 48)
+        {
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            for (int i = 0; i <= segments; i++)
+            {
+                float a = Mathf.Lerp(fromDeg, toDeg, i / (float)segments) * Mathf.Deg2Rad;
+                var d = new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0f);
+                verts.Add(d * inner);
+                verts.Add(d * outer);
+                if (i == segments) break;
+                int b = i * 2;
+                tris.AddRange(new[] { b, b + 2, b + 1, b + 1, b + 2, b + 3 });
+            }
+            return Flat(verts, tris);
+        }
+
+        public static Mesh FlatDisc(float radius) => FlatArc(0f, radius, 0f, 360f);
+
+        /// <summary>Convex polygon from counter-clockwise points.</summary>
+        public static Mesh FlatPolygon(params Vector2[] points)
+        {
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            foreach (Vector2 p in points) verts.Add(p);
+            for (int i = 1; i < points.Length - 1; i++) tris.AddRange(new[] { 0, i + 1, i });
+            return Flat(verts, tris);
+        }
+
+        public static Mesh FlatStar(int points, float outer, float inner)
+        {
+            var verts = new List<Vector3> { Vector3.zero };
+            var tris = new List<int>();
+            int n = points * 2;
+            for (int i = 0; i < n; i++)
+            {
+                float a = Mathf.PI / 2f + i * Mathf.PI / points;
+                verts.Add(new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0f) * (i % 2 == 0 ? outer : inner));
+                tris.AddRange(new[] { 0, 1 + (i + 1) % n, 1 + i });
+            }
+            return Flat(verts, tris);
+        }
+
+        public static Mesh FlatRoundedRect(float w, float h, float radius)
+        {
+            var outline = new List<Vector2>();
+            radius = Mathf.Min(radius, 0.5f * Mathf.Min(w, h));
+            Vector2[] centres =
+            {
+                new(w / 2f - radius, h / 2f - radius), new(-w / 2f + radius, h / 2f - radius),
+                new(-w / 2f + radius, -h / 2f + radius), new(w / 2f - radius, -h / 2f + radius),
+            };
+            for (int c = 0; c < 4; c++)
+                for (int s = 0; s <= 6; s++)
+                {
+                    float a = (c + s / 6f) * Mathf.PI / 2f;
+                    outline.Add(centres[c] + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * radius);
+                }
+            return FlatPolygon(outline.ToArray());
+        }
+
+        private static Mesh Flat(List<Vector3> verts, List<int> tris)
+        {
+            var mesh = new Mesh();
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>Saves a generated mesh (e.g. a combined stadium piece) as an asset named after the mesh.</summary>
+        public static Mesh SaveMesh(Mesh mesh) => Save(mesh);
+
         /// <summary>Writes the mesh into an existing asset of the same name (keeps its GUID) or creates one.</summary>
         private static Mesh Save(Mesh mesh)
         {
@@ -193,12 +270,7 @@ namespace TennisArcade.Editor
                 AssetDatabase.CreateAsset(mesh, path);
                 return mesh;
             }
-            existing.Clear();
-            existing.SetVertices(mesh.vertices);
-            existing.SetNormals(mesh.normals);
-            if (mesh.colors.Length > 0) existing.SetColors(mesh.colors);
-            existing.SetTriangles(mesh.triangles, 0);
-            existing.RecalculateBounds();
+            EditorUtility.CopySerialized(mesh, existing); // all channels (UVs, colours, index format), same GUID
             EditorUtility.SetDirty(existing);
             Object.DestroyImmediate(mesh);
             return existing;

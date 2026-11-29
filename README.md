@@ -81,7 +81,15 @@ Stand on the yellow marker. Every ball bounces once on your side and arrives bes
   - A light grade and HDR bloom (URP Volume, `Settings/Post FX.asset`). Floodlights, board rims, targets, orbs and BallBot's eyes glow.
   - Rounded scoreboard, results card and candy-style buttons with a darker lip, and real star badges. The meshes are generated in code (`Editor/ArtFactory.cs`).
   - Floor targets have a pulsing glow wall and a standing points label, so they read from the baseline 20 m away.
-  - Spectators wave their arms and some wear caps. The stands are two-tone, and the banners carry made-up sponsors.
+  - **Stadium** (`Editor/SceneBuilder.Stadium.cs`): a seating bowl wraps the court, including behind the player.
+    - It has seats, aisles with stairs and handrails, and cantilever roofs with beams and struts.
+    - Floodlights and a ribbon board run along the roof edge. There are lit suites, an umpire's chair and players' benches.
+    - The big screen behind BallBot shows the title in the menu, then the score, time and combo during a round. Nothing floats over the court.
+    - All static parts are merged into one mesh per material, so the whole stadium costs a few draw calls.
+  - **Sponsors** are made-up brands, so there are no trademark or licence issues. Their logos are baked to PNGs by `Editor/SponsorArt.cs` into `Textures/Sponsors`.
+    - They appear on the LED boards around the court and on the roof ribbon.
+    - To use your own artwork, replace a PNG and rebuild the scene.
+  - About 520 spectators wave their arms, and some wear caps. The back rows are emptier.
   - The court has subtle surface noise and a painted logo. BallBot is 1.4× bigger, so it reads as a character.
 - **Mix.** The master level is set to -4.4 dB. Measured on a captured round: about -19 LUFS integrated and -1.8 dBFS peak.
 - **Code structure.** All game code is in `Assets/_Project/Scripts` (assembly `TennisArcade`). The maths has no MonoBehaviour dependency (`Ballistics`, `HitResponse`, `ScoreKeeper`) and is covered by EditMode tests in `Assets/_Project/Tests`.
