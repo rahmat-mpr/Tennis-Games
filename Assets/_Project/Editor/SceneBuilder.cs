@@ -599,7 +599,7 @@ namespace TennisArcade.Editor
         {
             var menu = new GameObject("Menu");
             menu.transform.position = new Vector3(0f, 0f, PlayerZ);
-            Text("Title", menu.transform, new Vector3(0f, 2.05f, 2.4f), "TARGET RUSH", 3.2f, new Color(1f, 0.85f, 0.25f), 4f, 0.6f);
+            // No title here: the big screen shows TARGET RUSH in the menu, right above this line from the player's eyes.
             Text("Subtitle", menu.transform, new Vector3(0f, 1.75f, 2.4f), "swing your racket through a block", 0.9f, Color.white, 4f, 0.3f);
             highScores.transform.SetParent(menu.transform, true);
 

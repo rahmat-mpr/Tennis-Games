@@ -106,12 +106,15 @@ The build uses OpenXR on Windows with the Oculus Touch controller profile. Meta 
 
 ### Recording a preview without a headset
 
-`Assets/_Project/Tests/PlayMode/PreviewCapture.cs` plays a Normal round with a demo bot. The bot moves the real racket, so it goes through the same hit detection and scoring as a player. The bot uses a stronger aim assist than the game and aims at random targets. The test saves JPG frames, which ffmpeg then turns into a video:
+`Assets/_Project/Tests/PlayMode/PreviewCapture.cs` records with a demo bot that plays like a person: it winds up and follows through, chops menu buttons and turns its head to follow the ball. The bot moves the real racket, so it goes through the same hit detection and scoring as a player. It uses a much stronger aim assist than the game and goes for the golden orb or a random disc. Each test saves JPG frames and `audio.wav`, which ffmpeg then turns into a video. Set one or both folders:
+
+- `TENNIS_SESSION_DIR`: one full session through the player's eyes, in 1080p. It goes from the menu (COURT to clay, then NORMAL) through a whole 60-second round and the results, then back to the menu.
+- `TENNIS_CAPTURE_DIR`: a shortened Normal round from cameras beside the court.
 
 ```
-set TENNIS_CAPTURE_DIR=C:\temp\frames
+set TENNIS_SESSION_DIR=C:\temp\session
 Unity.exe -batchmode -projectPath . -runTests -testPlatform PlayMode -testFilter TennisArcade.Capture -testResults C:\temp\capture.xml
-ffmpeg -framerate 30 -i C:\temp\frames\frame_%05d.jpg -pix_fmt yuv420p preview.mp4
+ffmpeg -framerate 30 -i C:\temp\session\frame_%05d.jpg -i C:\temp\session\audio.wav -crf 27 -pix_fmt yuv420p session.mp4
 ```
 
 ## What works
