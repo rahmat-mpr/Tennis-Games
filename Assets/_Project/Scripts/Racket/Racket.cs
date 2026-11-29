@@ -83,7 +83,8 @@ namespace TennisArcade
             ResetMotion();
         }
 
-        private void ResetMotion()
+        /// <summary>Forget the previous pose and speed, e.g. after the rig jumps, so the jump is not read as a swing.</summary>
+        public void ResetMotion()
         {
             _hasPrevious = false;
             _motion.Reset();

@@ -19,6 +19,7 @@ namespace TennisArcade
         [SerializeField] private Hud hud;
         [SerializeField] private GameObject menuRoot;
         [SerializeField] private GameObject resultsRoot;
+        [SerializeField] private GameObject howToRoot;
         [SerializeField] private Pedestal pedestal;
         [SerializeField] private Grabber[] hands;
         [SerializeField, Range(0f, 1f)] private float menuAimAssist = 0.7f;
@@ -121,13 +122,20 @@ namespace TennisArcade
 
         public void Retry() => StartGame(_difficultyIndex);
 
+        /// <summary>The How to Play panel takes the menu targets' place; its BACK target brings them back.</summary>
+        public void ShowHowTo(bool open)
+        {
+            menuRoot.SetActive(!open);
+            howToRoot.SetActive(open);
+        }
+
         public void GoToMenu()
         {
             StopAllCoroutines();
             machine.End();
             targets.End();
             Current = State.Menu;
-            menuRoot.SetActive(true);
+            ShowHowTo(false);
             resultsRoot.SetActive(false);
             pedestal.Raise();
             racket.AimAssist = menuAimAssist;
@@ -145,6 +153,7 @@ namespace TennisArcade
         {
             Current = State.Countdown;
             menuRoot.SetActive(false);
+            howToRoot.SetActive(false);
             resultsRoot.SetActive(false);
             hud.ShowResults("");
             hud.ShowStars(false);

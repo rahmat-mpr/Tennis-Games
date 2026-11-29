@@ -119,6 +119,9 @@ namespace TennisArcade
 
         public void Net(Vector3 p) => Play(_net, p, 0.8f, 1f);
 
+        /// <summary>A low beep from where a wide serve will arrive, so the player hears which way to step.</summary>
+        public void WideWarning(Vector3 p) => Play(_beep, p, 1f, 0.75f);
+
         /// <summary>Points earned: burst and flash at the spot, then the "+N" flies into the scoreboard.</summary>
         public void Score(Vector3 p, int points, Color color, bool target, bool golden, Action onArrive)
         {

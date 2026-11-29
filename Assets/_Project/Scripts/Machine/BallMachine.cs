@@ -6,7 +6,9 @@ namespace TennisArcade
 {
     /// <summary>
     /// "BallBot": slides along its baseline, telegraphs with its eyes, then fires a ball that bounces once on the
-    /// player's side and arrives at a strike point beside the player's head. The player never has to walk.
+    /// player's side and arrives at a strike point beside the player's head. Some serves (per difficulty) go wide
+    /// instead: a fixed spot 1.2-2.8 m to one side (per difficulty), shown early with orange eyes, a glowing floor lane and a beep from
+    /// that side, so the player snap-steps over to it (<see cref="SnapStep"/>).
     /// </summary>
     public class BallMachine : MonoBehaviour
     {
@@ -35,6 +37,18 @@ namespace TennisArcade
         [SerializeField] private Color eyeHurt = new(1f, 0.25f, 0.25f);
         [SerializeField] private Color eyeHappy = new(0.4f, 1f, 0.4f);
 
+        [Header("Wide serves")]
+        [SerializeField] private Transform wideMarker;          // floor disc at the spot, lane toward the net
+        [SerializeField] private float wideTelegraphTime = 0.8f; // longer warning: time to step
+        [SerializeField] private float wideMaxX = 3.4f;          // snap steps reach ±3 m, the racket ~0.4 m beyond
+        [SerializeField] private Color eyeWide = new(1f, 0.45f, 0.1f);
+
+        /// <summary>Where the announced wide serve will arrive, until it is hit or decided; null otherwise.</summary>
+        public Vector3? WideStrike { get; private set; }
+
+        private TennisBall _wideBall;
+        private Vector3 _markerScale = Vector3.one;
+
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         private readonly List<TennisBall> _pool = new();
         private MaterialPropertyBlock _block;
@@ -58,6 +72,11 @@ namespace TennisArcade
             _x = _home.x;
             _look = transform.rotation;
             if (barrel) _barrelScale = barrel.localScale;
+            if (wideMarker)
+            {
+                _markerScale = wideMarker.localScale;
+                wideMarker.gameObject.SetActive(false);
+            }
             _slideTargetX = _home.x;
             _lookTarget = playerHead ? playerHead.position : transform.position + Vector3.back;
             for (int i = 0; i < poolSize; i++)
@@ -90,6 +109,7 @@ namespace TennisArcade
             _loop = null;
             _slideTargetX = _home.x;
             SetEyes(eyeIdle);
+            ClearWide();
         }
 
         /// <summary>True while any served or returned ball is still undecided.</summary>
@@ -114,26 +134,63 @@ namespace TennisArcade
             while (true)
             {
                 _slideTargetX = _home.x + Random.Range(-_difficulty.robotSlideRange, _difficulty.robotSlideRange);
-                yield return new WaitForSeconds(Mathf.Max(0.1f, _difficulty.serveInterval - telegraphTime));
-                SetEyes(eyeTelegraph);
-                yield return new WaitForSeconds(telegraphTime);
+                bool wide = Random.value < _difficulty.wideChance;
+                float telegraph = wide ? wideTelegraphTime : telegraphTime;
+                yield return new WaitForSeconds(Mathf.Max(0.1f, _difficulty.serveInterval - telegraph));
+                if (wide) AnnounceWide(WidePoint());
+                SetEyes(wide ? eyeWide : eyeTelegraph);
+                yield return new WaitForSeconds(telegraph);
                 Fire();
                 SetEyes(eyeIdle);
             }
         }
 
+        /// <summary>A spot well to one side of the player (the difficulty's wide distance), toward the side that stays within reach of a snap step.</summary>
+        private Vector3 WidePoint()
+        {
+            Vector3 head = playerHead.position;
+            float distance = Random.Range(_difficulty.wideDistance.x, _difficulty.wideDistance.y);
+            float sign = Random.value < 0.5f ? -1f : 1f;
+            if (Mathf.Abs(head.x + sign * distance) > wideMaxX) sign = -sign;
+            return new Vector3(head.x + sign * distance, Random.Range(strikeHeight.x, strikeHeight.y), head.z + strikeForward);
+        }
+
+        private void AnnounceWide(Vector3 strike)
+        {
+            WideStrike = strike;
+            _lookTarget = strike; // BallBot turns to the spot while its eyes glow orange
+            if (wideMarker)
+            {
+                wideMarker.position = new Vector3(strike.x, 0f, strike.z);
+                wideMarker.gameObject.SetActive(true);
+            }
+            if (feedback) feedback.WideWarning(strike);
+        }
+
+        private void ClearWide()
+        {
+            WideStrike = null;
+            _wideBall = null;
+            if (wideMarker) wideMarker.gameObject.SetActive(false);
+        }
+
         private void Fire()
         {
             TennisBall ball = GetFreeBall();
-            if (!ball) return;
+            if (!ball)
+            {
+                ClearWide();
+                return;
+            }
 
             Vector3 head = playerHead.position;
             float side = racket.LeftHanded ? -1f : 1f;
             if (Random.value < _difficulty.backhandChance) side = -side;
-            var strike = new Vector3(
+            Vector3 strike = WideStrike ?? new Vector3(
                 head.x + side * (strikeSide + Random.Range(-_difficulty.sideJitter, _difficulty.sideJitter)),
                 Random.Range(strikeHeight.x, strikeHeight.y),
                 head.z + strikeForward);
+            if (WideStrike.HasValue) _wideBall = ball;
 
             var serve = new Ballistics.ServeParams
             {
@@ -165,6 +222,9 @@ namespace TennisArcade
 
         private void Update()
         {
+            if (_wideBall && (_wideBall.State != TennisBall.Phase.Served || !_wideBall.gameObject.activeSelf)) ClearWide(); // hit or gone
+            if (WideStrike.HasValue && wideMarker)
+                wideMarker.localScale = _markerScale * (1f + 0.12f * Mathf.Sin(Time.time * 14f)); // pulse
             _x = Mathf.MoveTowards(_x, _slideTargetX, slideSpeed * Time.deltaTime);
             float reactLeft = Mathf.Max(0f, _reactUntil - Time.time);
             float k = reactLeft / ReactDuration; // 1 → 0

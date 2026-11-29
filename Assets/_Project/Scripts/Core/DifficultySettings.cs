@@ -16,6 +16,10 @@ namespace TennisArcade
         [Range(0f, 1f)] public float backhandChance = 0.25f;
         [Min(0f)] public float sideJitter = 0.2f;
         [Min(0f)] public float robotSlideRange = 2f;
+        [Tooltip("Share of serves aimed wide of the player, at a fixed spot they have to snap-step to.")]
+        [Range(0f, 1f)] public float wideChance = 0.4f;
+        [Tooltip("How far to the side of the player a wide serve arrives, metres.")]
+        public Vector2 wideDistance = new(1.4f, 2f);
 
         [Header("Player help")]
         [Range(0f, 1f)] public float aimAssist = 0.35f;

@@ -64,7 +64,7 @@ namespace TennisArcade.Capture
 
         /// <summary>
         /// TENNIS_SESSION_DIR: one full session through the player's eyes, as a person would play it. The pedestal rises;
-        /// take the racket, throw a ball at COURT (clay), toss one up and hit it into NORMAL, play the whole 60-second
+        /// take the racket, throw a ball at COURT (clay), toss one up and hit it into the level (TENNIS_SESSION_LEVEL, default NORMAL), play the whole 60-second
         /// round, read the results, throw a ball at MENU, end back in the menu.
         /// </summary>
         [UnityTest]
@@ -74,14 +74,19 @@ namespace TennisArcade.Capture
             string dir = Environment.GetEnvironmentVariable("TENNIS_SESSION_DIR");
             if (string.IsNullOrEmpty(dir)) Assert.Ignore("Set TENNIS_SESSION_DIR to record a first-person session.");
             int savedQuality = BeginSession();
-            Dictionary<string, int> prefs = SavePrefs("court", "highscore_1");
-            PlayerPrefs.SetInt("court", 0);       // start on hard, so the COURT throw shows the switch to clay
-            PlayerPrefs.SetInt("highscore_1", 0); // so the round can end on NEW BEST
+            string level = (Environment.GetEnvironmentVariable("TENNIS_SESSION_LEVEL") ?? "NORMAL").ToUpperInvariant();
+            int levelIndex = Array.IndexOf(new[] { "EASY", "NORMAL", "HARD" }, level);
+            Assert.IsTrue(levelIndex >= 0, $"TENNIS_SESSION_LEVEL must be EASY, NORMAL or HARD, not {level}");
+            string best = $"highscore_{levelIndex}";
+            Dictionary<string, int> prefs = SavePrefs("court", best);
+            PlayerPrefs.SetInt("court", 0); // start on hard, so the COURT throw shows the switch to clay
+            PlayerPrefs.SetInt(best, 0);    // so the round can end on NEW BEST
             yield return LoadScene();
 
             DemoAutoPlayer player = SpawnPlayer();
             var game = UnityEngine.Object.FindAnyObjectByType<GameManager>();
             player.Game = game;
+            player.MenuAim = Find($"Target {level}");
             Transform court = Find("Target Court"), menu = Find("Target MENU");
             var recorder = new Recorder(dir, 1920, 1080);
             Camera eyes = MakeCamera("Capture Eyes", Vector3.zero, Vector3.forward, 62f, recorder.Target);
@@ -89,7 +94,7 @@ namespace TennisArcade.Capture
             eyes.nearClipPlane = 0.05f; // the racket comes close to the face
             LogShots(player.Racket);
 
-            int step = 0; // 0 take racket, 1 throw at COURT, 2 serve into NORMAL until the round starts, 3 round, 4 throw at MENU
+            int step = 0; // 0 take racket, 1 throw at COURT, 2 serve into the level until the round starts, 3 round, 4 throw at MENU
             bool played = false;
             float resultsAt = -1f, backInMenuAt = -1f;
             for (int i = 0; i < Mathf.RoundToInt(maxSeconds * Fps); i++)
@@ -154,6 +159,19 @@ namespace TennisArcade.Capture
             recorder.Still(eyes, "1_open_eyes");
             Shot("2_open_palm", right.position + new Vector3(-0.28f, 0.06f, 0.12f), right.position);
 
+            // How to Play: open it as its target would, look at it, close it again.
+            var gm = UnityEngine.Object.FindAnyObjectByType<GameManager>();
+            recorder.Still(eyes, "2a_menu_eyes");
+            gm.ShowHowTo(true);
+            head.rotation = Quaternion.Euler(2f, 0f, 0f);
+            yield return null;
+            recorder.Still(eyes, "2b_howto_eyes");
+            Transform howTo = Find("How To Panel");
+            Shot("2c_howto_panel", howTo.position + new Vector3(0f, 0f, -2.4f), howTo.position);
+            gm.ShowHowTo(false);
+            head.rotation = Quaternion.Euler(20f, 0f, 0f);
+            yield return null;
+
             // Take the racket off the stand, then a ball, the way a player would: hand to it, squeeze.
             var racket = UnityEngine.Object.FindAnyObjectByType<Racket>();
             right.position += racket.GripPoint - rightHand.Palm.position;
@@ -180,6 +198,31 @@ namespace TennisArcade.Capture
             Shot("9_sweet_spot", racket.HeadPosition - racket.transform.right * 0.45f, racket.HeadPosition);
             head.rotation = Quaternion.Euler(8f, -60f, 0f); // look over at the side stand's sponsor boards
             recorder.Still(eyes, "10_boards_side");
+
+            // Snap step: start a round, step right, catch the fade mid-hop and the view once it has cleared.
+            UnityEngine.Object.FindAnyObjectByType<GameManager>().StartGame(2); // Hard: the most wide serves
+            head.rotation = Quaternion.Euler(10f, 0f, 0f);
+            Transform rig = head.root;
+            float rigX = rig.position.x;
+            yield return null;
+            recorder.Still(eyes, "11_before_step");
+            UnityEngine.Object.FindAnyObjectByType<SnapStep>().Step(1);
+            yield return null;
+            yield return null;
+            recorder.Still(eyes, "12_step_fade");
+            for (int i = 0; i < 8; i++) yield return null;
+            recorder.Still(eyes, "13_after_step");
+            Assert.AreEqual(rigX + 1f, rig.position.x, 0.001f, "the snap step did not move the rig one step right");
+
+            // Wait for BallBot to announce a wide serve, then show the warning as the player sees it and from behind.
+            var machine = UnityEngine.Object.FindAnyObjectByType<BallMachine>();
+            for (int i = 0; i < 40 * Fps && !machine.WideStrike.HasValue; i++) yield return null;
+            Assert.IsTrue(machine.WideStrike.HasValue, "no wide serve in 40 s of Hard");
+            for (int i = 0; i < 12; i++) yield return null; // BallBot has turned, the beep has played
+            head.rotation = Quaternion.Euler(6f, 0f, 0f);
+            recorder.Still(eyes, "14_wide_warning");
+            Vector3 eye = head.position;
+            Shot("15_wide_marker", eye + new Vector3(0f, 1.4f, -2.6f), eye + new Vector3(0f, -1.2f, 3f));
 
             recorder.Finish();
             EndSession(savedQuality, new Dictionary<string, int>());

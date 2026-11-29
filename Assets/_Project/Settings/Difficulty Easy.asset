@@ -20,6 +20,8 @@ MonoBehaviour:
   backhandChance: 0
   sideJitter: 0.1
   robotSlideRange: 1
+  wideChance: 0.25
+  wideDistance: {x: 1.2, y: 1.8}
   aimAssist: 0.6
   starScores: 7800000018010000c2010000
   floatingTargets: 1

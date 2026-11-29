@@ -22,6 +22,7 @@ namespace TennisArcade.Capture
         public float SwingSpeed = 6.5f;
         public float FaceTiltDegrees = -10f; // negative = strings open toward the sky
         public float AimAssist = 0.97f;      // close to the aim point, with a little human miss left in
+        public Transform MenuAim;            // optional: the menu target a toss-and-hit goes for (else straight ahead, NORMAL)
 
         private const float WindUp = 0.22f;       // seconds from rest at the backswing to contact
         private const float FollowThrough = 0.2f; // seconds from contact to rest
@@ -68,6 +69,10 @@ namespace TennisArcade.Capture
         private Func<Vector3> _lookOverride;
         private Quaternion _look;
         private float _lean;
+        private SnapStep _snap;
+        private BallMachine _machine;
+        private Transform _rig;
+        private float _rigX;
 
         /// <summary>True while a menu action (take the racket, throw, serve) is still playing out.</summary>
         public bool Busy { get; private set; }
@@ -92,10 +97,15 @@ namespace TennisArcade.Capture
                 hand.Palm = HeadPosition + hand.IdleOffset;
             }
             _pedestal = FindAnyObjectByType<Pedestal>();
+            _snap = FindAnyObjectByType<SnapStep>();
+            _machine = FindAnyObjectByType<BallMachine>();
+            _rig = Head.root;
+            _rigX = _rig.position.x;
             _look = Quaternion.LookRotation(MenuFocus - HeadPosition);
             // Demo only: aim every shot at a live target so the preview shows targets popping.
             Func<Vector3, Vector3?> fallback = Racket.AssistPointProvider;
-            Racket.AssistPointProvider = landing => PickAimPoint(landing.y) ?? fallback?.Invoke(landing);
+            Racket.AssistPointProvider = landing => (MenuAim && State == GameManager.State.Menu ? MenuAim.position : PickAimPoint(landing.y))
+                ?? fallback?.Invoke(landing);
         }
 
         /// <summary>The golden orb whenever it is up (a person goes for the ×2), otherwise a random floor disc.</summary>
@@ -115,8 +125,28 @@ namespace TennisArcade.Capture
 
         private GameManager.State State => Game ? Game.Current : GameManager.State.Playing;
 
+        /// <summary>A snap step moved the whole rig: carry the bot's world-space poses along with it.</summary>
+        private void FollowRig()
+        {
+            float dx = _rig.position.x - _rigX;
+            if (dx == 0f) return;
+            _rigX = _rig.position.x;
+            var d = new Vector3(dx, 0f, 0f);
+            HeadPosition += d;
+            _racketHead += d;
+            _right.Palm += d;
+            _left.Palm += d;
+        }
+
         private void FixedUpdate()
         {
+            FollowRig();
+            // A wide serve is announced: step over until it will arrive within reach, as a person would.
+            if (_snap && _machine && _machine.WideStrike is Vector3 wide && Mathf.Abs(wide.x - HeadPosition.x) > 0.9f && !_snap.Busy)
+            {
+                Debug.Log($"[Capture] snap step toward wide serve at x={wide.x:F2} (head x={HeadPosition.x:F2}) t={Time.time:F2}");
+                _snap.Step(wide.x > HeadPosition.x ? 1 : -1);
+            }
             Racket.AimAssist = AimAssist;
             float dt = Time.fixedDeltaTime;
             if (Racket.IsHeld && !Racket.LeftHanded) StepRacket(Time.fixedTime, dt);
@@ -274,7 +304,7 @@ namespace TennisArcade.Capture
             yield return new WaitForSeconds(0.4f);
         }
 
-        /// <summary>Toss the ball up in front of the racket side and hit it on the way down; the shot goes straight at NORMAL.</summary>
+        /// <summary>Toss the ball up in front of the racket side and hit it on the way down, at <see cref="MenuAim"/> or straight at NORMAL.</summary>
         private IEnumerator ServeRoutine()
         {
             yield return FetchBall();
@@ -343,6 +373,7 @@ namespace TennisArcade.Capture
 
         private void LateUpdate()
         {
+            FollowRig();
             float t = Time.time, dt = Time.deltaTime;
             _lean = Mathf.Lerp(_lean, _target ? 0.06f * _side : 0f, 1f - Mathf.Exp(-4f * dt));
             Vector3 eye = HeadPosition + new Vector3(_lean + 0.012f * Mathf.Sin(0.8f * t), 0.006f * Mathf.Sin(1.7f * t), 0f);

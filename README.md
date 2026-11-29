@@ -19,12 +19,14 @@ I shortlisted five ideas: target practice, brick wall, AI rally, tennis defense 
 | Pick up a ball | Squeeze **grip** or **trigger** near the ball on the stand with your free hand. A new ball appears on the stand as soon as you take one |
 | Start a round | Throw a ball at **EASY**, **NORMAL** or **HARD**, or toss it up and hit it there with the racket. You can also hit the ball straight off the stand |
 | Change the court | Throw or hit a ball at **COURT** |
+| See the controls | Throw or hit a ball at **HOW TO PLAY**: a panel shows each control on a controller picture with what it does. **BACK** closes it |
 | Hit the ball | Swing at it. Swing speed, racket angle and where the ball meets the strings all change the shot |
+| Step sideways | During a round, flick either **thumbstick** left or right. A short fade, and you are 1 m over along the baseline, up to 3 m each way. When the round ends you go back to the middle |
 | Restart or go to the menu | **B / Y** on either controller at any time |
 | End of a round | Throw or hit a ball at **RETRY** or **MENU** |
 | Desktop debug | `1` `2` `3` start a difficulty (the racket goes to the right hand), `R` returns to the menu |
 
-Stand on the yellow marker. Every ball bounces once on your side and arrives beside you, on your forehand or backhand, so you never need to walk.
+Stand on the yellow marker. Every ball bounces once on your side, and most arrive beside you, on your forehand or backhand. The marker moves with you when you step. Some serves go **wide**, more often and further out on harder levels (up to 2.8 m, two steps): BallBot's eyes turn orange, it turns to the spot, a low beep comes from that side, and an orange lane lights up on the floor. Chevrons 3 m ahead of you point toward it, one for each step still needed, and the first three wide serves also say how to step. Snap-step over to it.
 
 ### Scoring
 
@@ -43,6 +45,7 @@ Stand on the yellow marker. Every ball bounces once on your side and arrives bes
 | Serve every | 3.0 s | 2.4 s | 1.9 s |
 | Ball speed | slow | medium | fast |
 | Backhand balls | none | 25 % | 50 % |
+| Wide serves (step to reach them) | 25 %, 1.2-1.8 m out | 40 %, 1.4-2.4 m out | 55 %, 1.6-2.8 m out |
 | Aim assist | 60 % | 35 % | 15 % |
 | Floating orbs | 1 | 2 | 3, moving |
 
@@ -84,6 +87,7 @@ Stand on the yellow marker. Every ball bounces once on your side and arrives bes
   - Grabbing is our own small script, not XRI interactables, for two reasons. The racket has to sit exactly on the controller for the swept hit test. And the capture bot can then squeeze the grips without an input device.
   - The release velocity is the palm's average speed over the last ~0.1 s.
   - Menu balls never score. A loose one disappears after 5 s.
+  - **How to Play** takes the menu targets' place: one cell per control, each with the XRI sample's generic controller (that control lit orange) or the racket, and a short line on what it does.
 - **Hands** (`HandVisual`, `Shaders/HologramHand.shader`): see-through blue hologram hands built on the XR Hands sample hand mesh, posed from the controller with no hand tracking.
   - Fingers follow the grip, and the index follows the trigger. They close into a fist round the racket handle and cup a held ball.
   - The rig uses the OpenXR joint convention, so every finger joint bends about its local X axis.
@@ -140,7 +144,7 @@ ffmpeg -framerate 30 -i C:\temp\session\frame_%05d.jpg -i C:\temp\session\audio.
 
 - **No spin.** There is no Magnus effect or topspin. The ball only spins for looks.
 - **No rally mode.** A boss mode where BallBot returns your shots was planned as a stretch goal and cut to keep the scope safe.
-- **No joystick movement.** Locomotion is off for comfort, and every serve is aimed beside your head, so you never need to walk. Stepping sideways in the room still works.
+- **No smooth movement.** The only stick movement is the snap step sideways behind a fade (`SnapStep`), which is the most comfortable kind. Normal serves are aimed beside your head; only wide serves need a step. Walking in the room also works.
 - **No full UI system.** Only world-space text is used: no settings menu and no comfort options such as seated height.
 - **Most of the art is still built from primitives.** It is styled on purpose (see *Look*), but the crowd has no animated characters. The racket, ball and BallBot use Sketchfab models.
 

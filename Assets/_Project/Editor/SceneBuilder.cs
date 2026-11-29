@@ -53,6 +53,7 @@ namespace TennisArcade.Editor
             var game = new GameObject("Game").AddComponent<GameManager>();
             (GameObject menu, MenuTarget courtTarget) = BuildMenu(game, feedback);
             GameObject results = BuildResults(game, feedback);
+            Set(game, "howToRoot", BuildHowTo(game, feedback));
 
             Set(game, "surfaces", CreateSurfaces());
             Set(game, "courtRenderer", courtRenderer);
@@ -71,6 +72,7 @@ namespace TennisArcade.Editor
             Set(game, "resultsRoot", results);
             Set(game, "music", music);
             Set(game, "crowd", crowd);
+            BuildSnapStep(head, game, racket, hands);
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
@@ -438,6 +440,35 @@ namespace TennisArcade.Editor
             Set(machine, "racket", racket);
             Set(machine, "targets", targets);
             Set(machine, "feedback", feedback);
+            Set(machine, "eyeWide", new Color(1f, 0.45f, 0.1f) * eyeGlow);
+
+            // Wide-serve marker (BallMachine moves it): a pulsing disc where the ball will arrive, beside the player and
+            // out of view while they watch BallBot, so a glowing lane runs from it toward the net, in view.
+            Transform marker = new GameObject("Wide Serve Marker").transform;
+            Material glow = SeeThrough(Mat("Wide Marker", new Color(1f, 0.45f, 0.1f, 0.55f) * 1.6f, unlit: true), additive: true);
+            Prim(PrimitiveType.Cylinder, "Disc", marker, new Vector3(0f, 0.008f, 0f), new Vector3(0.7f, 0.004f, 0.7f), glow, castShadows: false);
+            Prim(PrimitiveType.Cube, "Lane", marker, new Vector3(0f, 0.008f, 3.3f), new Vector3(0.14f, 0.004f, 6f), glow, castShadows: false);
+            Set(machine, "wideMarker", marker);
+
+            // Step cue: chevrons in the player's eye-line toward the lane, one per step needed, and a how-to line
+            // for the first few wide serves.
+            Transform cueRoot = new GameObject("Step Cue").transform;
+            var chevrons = new Transform[3];
+            const float arm = 0.18f; // half the chevron's height; it points along +X
+            for (int i = 0; i < chevrons.Length; i++)
+            {
+                chevrons[i] = new GameObject($"Chevron {i}").transform;
+                chevrons[i].SetParent(cueRoot, false);
+                foreach (float s in new[] { 1f, -1f })
+                    Prim(PrimitiveType.Cube, "Arm", chevrons[i], new Vector3(0f, 0f, s * arm), new Vector3(arm * 2.83f, 0.004f, 0.09f),
+                        glow, castShadows: false, rotation: Quaternion.Euler(0f, 45f * s, 0f));
+            }
+            TextMeshPro hint = Text("Step Hint", cueRoot, Vector3.zero, "FLICK THE STICK RIGHT TO STEP >>", 1.4f, new Color(1f, 0.7f, 0.35f), 4.5f, 0.4f);
+            var cue = cueRoot.gameObject.AddComponent<StepCue>();
+            Set(cue, "machine", machine);
+            Set(cue, "playerHead", head);
+            Set(cue, "chevrons", chevrons);
+            Set(cue, "hint", hint);
             return machine;
         }
 
@@ -628,7 +659,84 @@ namespace TennisArcade.Editor
             MenuTarget court = MenuTargetAt("Court", menu.transform, new Vector3(2.7f, 0.8f, MenuTargetDistance), 0.38f, "COURT\nHARD",
                 new Color(0.85f, 0.6f, 0.4f), feedback);
             UnityEventTools.AddPersistentListener(court.onHit, game.CycleCourt);
+            MenuTarget howTo = MenuTargetAt("HowTo", menu.transform, new Vector3(-2.7f, 0.8f, MenuTargetDistance), 0.38f, "HOW TO\nPLAY",
+                new Color(0.3f, 0.85f, 1f), feedback);
+            UnityEventTools.AddBoolPersistentListener(howTo.onHit, game.ShowHowTo, true);
             return (menu, court);
+        }
+
+        private const string ControllerModel = "Assets/Samples/XR Interaction Toolkit/3.5.1/Starter Assets/Models/UniversalController.fbx";
+
+        /// <summary>
+        /// How to Play: a panel in the menu targets' place, one cell per control with a picture (the XRI sample's
+        /// generic controller with that control lit up, or the racket) and what it does. BACK, beside it, closes it.
+        /// </summary>
+        private static GameObject BuildHowTo(GameManager game, FeedbackHub feedback)
+        {
+            var root = new GameObject("How To Play");
+            root.transform.position = new Vector3(0f, 0f, PlayerZ);
+            const float z = 3.2f; // nearer than the targets, so the small print reads
+            Transform panel = Framed("How To Panel", root.transform, new Vector3(0f, 1.95f, z), new Vector3(3.3f, 1.9f, 0.04f), 0.16f,
+                Mat("Results Panel", new Color(0.04f, 0.06f, 0.14f)), Mat("Board Rim Cyan", new Color(0.2f, 0.85f, 1f) * 1.4f, unlit: true),
+                0.05f, castShadows: false).transform;
+            var gold = new Color(1f, 0.85f, 0.25f);
+            var ink = new Color(0.85f, 0.93f, 1f);
+            Text("Title", panel, new Vector3(0f, 0.76f, -0.04f), "HOW TO PLAY", 2.2f, gold, 2.6f, 0.3f);
+            Text("Subtitle", panel, new Vector3(0f, 0.58f, -0.04f), "In the menu, throw a ball at a target or hit it there with the racket", 0.75f, ink, 3f, 0.15f);
+
+            Material body = Mat("HowTo Controller", new Color(0.55f, 0.58f, 0.65f));
+            Material lit = Mat("HowTo Highlight", new Color(1f, 0.55f, 0.15f) * 2.2f, unlit: true);
+            var controller = AssetDatabase.LoadAssetAtPath<GameObject>(ControllerModel);
+            // The sample controller points its tip along -Z, buttons on top (+Y), trigger under the tip, grip on the left.
+            Quaternion top = Quaternion.AngleAxis(25f, Vector3.up) * Quaternion.AngleAxis(-15f, Vector3.right) * Quaternion.LookRotation(Vector3.down, Vector3.back);
+            Quaternion side = Quaternion.AngleAxis(20f, Vector3.up) * Quaternion.LookRotation(new Vector3(-0.766f, -0.643f, 0f), new Vector3(-0.643f, 0.766f, 0f));
+            (string title, string text, string[] parts, Quaternion view)[] cells =
+            {
+                ("GRIP or TRIGGER", "Take the racket: it stays\nin your hand. Hold a ball,\nlet go to throw it.", new[] { "Trigger", "Bumper" }, side),
+                ("SWING", "Hit the ball onto targets.\nSwing faster for more pace.\nAim with the sweet spot.", null, Quaternion.identity),
+                ("THUMBSTICK", "In a round, flick left or\nright to step 1 m. Follow\nthe orange lane and arrows.", new[] { "ThumbStick", "ThumbStick_Base" }, top),
+                ("B or Y", "Back to the menu,\nat any time.", new[] { "Button_B" }, top),
+            };
+            const float pictureScale = 3.5f;
+            var modelCentre = new Vector3(0f, -0.034f, 0.027f); // bounds centre of the sample controller
+            for (int i = 0; i < cells.Length; i++)
+            {
+                var cell = new Vector3(i % 2 == 0 ? -0.82f : 0.82f, i < 2 ? 0.16f : -0.5f, -0.05f);
+                Vector3 picture = cell + new Vector3(-0.5f, -0.04f, -0.08f);
+                if (cells[i].parts == null)
+                {
+                    Quaternion tilt = Quaternion.Euler(0f, 0f, -30f) * Quaternion.Euler(0f, 90f, 0f);
+                    GameObject racket = Model("Racket", panel, picture - tilt * new Vector3(0f, 0.2f, 0f), tilt,
+                        ("MainPlastic", Mat("Racket Frame", new Color(0.95f, 0.3f, 0.25f))),
+                        ("Thread", Mat("Racket Strings", new Color(0.92f, 0.95f, 0.85f), unlit: true)),
+                        ("Handle", Mat("Racket Grip", new Color(0.12f, 0.12f, 0.14f))));
+                    if (racket)
+                    {
+                        racket.transform.localScale = Vector3.one * 0.58f;
+                        foreach (Renderer renderer in racket.GetComponentsInChildren<Renderer>()) renderer.shadowCastingMode = ShadowCastingMode.Off;
+                    }
+                }
+                else if (controller)
+                {
+                    var model = (GameObject)PrefabUtility.InstantiatePrefab(controller, panel);
+                    model.transform.SetLocalPositionAndRotation(picture - cells[i].view * (modelCentre * pictureScale), cells[i].view);
+                    model.transform.localScale = Vector3.one * pictureScale;
+                    foreach (Renderer renderer in model.GetComponentsInChildren<Renderer>())
+                    {
+                        renderer.sharedMaterial = System.Array.IndexOf(cells[i].parts, renderer.name) >= 0 ? lit : body;
+                        renderer.shadowCastingMode = ShadowCastingMode.Off;
+                    }
+                }
+                TextMeshPro title = Text($"{cells[i].title} Title", panel, cell + new Vector3(0.36f, 0.2f, 0f), cells[i].title, 1.15f, gold, 1.1f, 0.15f);
+                title.alignment = TextAlignmentOptions.Left;
+                TextMeshPro text = Text($"{cells[i].title} Text", panel, cell + new Vector3(0.36f, -0.08f, 0f), cells[i].text, 0.68f, ink, 1.1f, 0.36f);
+                text.alignment = TextAlignmentOptions.TopLeft;
+            }
+
+            MenuTarget back = MenuTargetAt("BACK", root.transform, new Vector3(2.05f, 1.25f, z), 0.32f, "BACK", new Color(0.3f, 0.6f, 1f), feedback);
+            UnityEventTools.AddBoolPersistentListener(back.onHit, game.ShowHowTo, false);
+            root.SetActive(false);
+            return root;
         }
 
         private static GameObject BuildResults(GameManager game, FeedbackHub feedback)
@@ -700,6 +808,27 @@ namespace TennisArcade.Editor
         {
             mesh.name = name;
             return ArtFactory.SaveMesh(mesh);
+        }
+
+        /// <summary>
+        /// Snap step on the rig, with the black shell round the head it fades across each hop. The stand marker rides
+        /// with the rig, so it always shows the middle of the player's space.
+        /// </summary>
+        private static void BuildSnapStep(Transform head, GameManager game, Racket racket, Grabber[] hands)
+        {
+            Transform rig = head.root;
+            Material black = SeeThrough(Mat("Step Fade", new Color(0f, 0f, 0f, 0f), unlit: true), additive: false);
+            black.SetFloat("_Cull", (float)CullMode.Off);   // seen from inside
+            black.renderQueue = (int)RenderQueue.Overlay; // over the hologram hands and particles too
+            GameObject shell = Prim(PrimitiveType.Sphere, "Step Fade", head, Vector3.zero, Vector3.one * 0.2f, black, castShadows: false);
+
+            var snap = rig.gameObject.AddComponent<SnapStep>();
+            Set(snap, "rig", rig);
+            Set(snap, "fade", shell.GetComponent<Renderer>());
+            Set(snap, "game", game);
+            Set(snap, "racket", racket);
+            Set(snap, "hands", hands);
+            GameObject.Find("Stand Here").transform.SetParent(rig, true);
         }
 
         private const string HandModels = "Assets/Samples/XR Hands/1.8.1/HandVisualizer/Models";
@@ -819,14 +948,14 @@ namespace TennisArcade.Editor
         {
             return new[]
             {
-                Difficulty("Easy", new Color(0.4f, 0.95f, 0.45f), 3.0f, new Vector2(1.25f, 1.4f), 0f, 0.1f, 1f, 0.6f, 1, false, new[] { 120, 280, 450 }),
-                Difficulty("Normal", new Color(1f, 0.8f, 0.2f), 2.4f, new Vector2(1.0f, 1.15f), 0.25f, 0.2f, 2f, 0.35f, 2, false, new[] { 150, 350, 600 }),
-                Difficulty("Hard", new Color(1f, 0.35f, 0.3f), 1.9f, new Vector2(0.8f, 0.95f), 0.5f, 0.3f, 3f, 0.15f, 3, true, new[] { 200, 450, 800 }),
+                Difficulty("Easy", new Color(0.4f, 0.95f, 0.45f), 3.0f, new Vector2(1.25f, 1.4f), 0f, 0.1f, 1f, 0.25f, new Vector2(1.2f, 1.8f), 0.6f, 1, false, new[] { 120, 280, 450 }),
+                Difficulty("Normal", new Color(1f, 0.8f, 0.2f), 2.4f, new Vector2(1.0f, 1.15f), 0.25f, 0.2f, 2f, 0.4f, new Vector2(1.4f, 2.4f), 0.35f, 2, false, new[] { 150, 350, 600 }),
+                Difficulty("Hard", new Color(1f, 0.35f, 0.3f), 1.9f, new Vector2(0.8f, 0.95f), 0.5f, 0.3f, 3f, 0.55f, new Vector2(1.6f, 2.8f), 0.15f, 3, true, new[] { 200, 450, 800 }),
             };
         }
 
         private static DifficultySettings Difficulty(string name, Color color, float interval, Vector2 preBounce, float backhand,
-            float jitter, float slide, float assist, int orbs, bool moving, int[] stars)
+            float jitter, float slide, float wide, Vector2 wideDistance, float assist, int orbs, bool moving, int[] stars)
         {
             string path = $"{Root}/Settings/Difficulty {name}.asset";
             var d = AssetDatabase.LoadAssetAtPath<DifficultySettings>(path);
@@ -843,6 +972,8 @@ namespace TennisArcade.Editor
             d.backhandChance = backhand;
             d.sideJitter = jitter;
             d.robotSlideRange = slide;
+            d.wideChance = wide;
+            d.wideDistance = wideDistance;
             d.aimAssist = assist;
             d.floatingTargets = orbs;
             d.movingTargets = moving;

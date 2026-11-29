@@ -46,6 +46,9 @@ namespace TennisArcade
         private bool _wasGripping;
         private bool _wasNear;
 
+        /// <summary>Forget the palm's recent positions, e.g. after the rig jumps, so a throw right after it is not flung.</summary>
+        public void ResetMotion() => _sample = 0;
+
         private void Awake() => Gripping ??= () => XRInput.IsPressed(Node, CommonUsages.gripButton) || XRInput.IsPressed(Node, CommonUsages.triggerButton);
 
         private void FixedUpdate()
