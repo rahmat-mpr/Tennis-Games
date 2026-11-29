@@ -63,44 +63,49 @@ namespace TennisArcade.Capture
         }
 
         /// <summary>
-        /// TENNIS_SESSION_DIR: one full session through the player's eyes, as a person would play it. Chop COURT to
-        /// clay and NORMAL in the menu, play the whole 60-second round, read the results, chop MENU, end in the menu.
+        /// TENNIS_SESSION_DIR: one full session through the player's eyes, as a person would play it. The pedestal rises;
+        /// take the racket, throw a ball at COURT (clay), toss one up and hit it into NORMAL, play the whole 60-second
+        /// round, read the results, throw a ball at MENU, end back in the menu.
         /// </summary>
         [UnityTest]
         public IEnumerator CaptureFirstPersonSession()
         {
-            const float maxSeconds = 110f, menuOutro = 3f;
+            const float maxSeconds = 120f, menuOutro = 3f;
             string dir = Environment.GetEnvironmentVariable("TENNIS_SESSION_DIR");
             if (string.IsNullOrEmpty(dir)) Assert.Ignore("Set TENNIS_SESSION_DIR to record a first-person session.");
             int savedQuality = BeginSession();
-            Dictionary<string, int> prefs = SavePrefs("court", "lefty", "highscore_1");
-            PlayerPrefs.SetInt("court", 0);       // start on hard, so the COURT chop shows the switch to clay
-            PlayerPrefs.SetInt("lefty", 0);
+            Dictionary<string, int> prefs = SavePrefs("court", "highscore_1");
+            PlayerPrefs.SetInt("court", 0);       // start on hard, so the COURT throw shows the switch to clay
             PlayerPrefs.SetInt("highscore_1", 0); // so the round can end on NEW BEST
             yield return LoadScene();
 
             DemoAutoPlayer player = SpawnPlayer();
             var game = UnityEngine.Object.FindAnyObjectByType<GameManager>();
             player.Game = game;
-            Transform court = Find("Button Court"), normal = Find("Button NORMAL"), menu = Find("Button MENU");
+            Transform court = Find("Target Court"), menu = Find("Target MENU");
             var recorder = new Recorder(dir, 1920, 1080);
             Camera eyes = MakeCamera("Capture Eyes", Vector3.zero, Vector3.forward, 62f, recorder.Target);
             eyes.transform.SetParent(player.Head, false);
             eyes.nearClipPlane = 0.05f; // the racket comes close to the face
             LogShots(player.Racket);
 
-            bool choppedCourt = false, choppedNormal = false, choppedMenu = false, played = false;
+            int step = 0; // 0 take racket, 1 throw at COURT, 2 serve into NORMAL until the round starts, 3 round, 4 throw at MENU
+            bool played = false;
             float resultsAt = -1f, backInMenuAt = -1f;
             for (int i = 0; i < Mathf.RoundToInt(maxSeconds * Fps); i++)
             {
                 yield return null;
                 float t = (float)i / Fps;
-                if (!choppedCourt && t > 2f) { player.Chop(court); choppedCourt = true; }
-                if (choppedCourt && !choppedNormal && t > 5f && !player.Busy) { player.Chop(normal); choppedNormal = true; }
+                bool ready = !player.Busy;
+                if (step == 0 && t > 1.5f) { player.GrabRacket(); step = 1; }
+                else if (step == 1 && ready && t > 3f) { player.Throw(court); step = 2; }
+                else if (step == 2 && ready && game.Current == GameManager.State.Menu) player.Serve(); // again if it missed
+                if (step == 2 && game.Current != GameManager.State.Menu) step = 3;
                 played |= game.Current == GameManager.State.Playing;
                 if (resultsAt < 0f && menu.gameObject.activeInHierarchy) resultsAt = t;
-                if (!choppedMenu && resultsAt >= 0f && t > resultsAt + 2.5f) { player.Chop(menu); choppedMenu = true; }
-                if (choppedMenu && backInMenuAt < 0f && game.Current == GameManager.State.Menu) backInMenuAt = t;
+                if (step == 3 && resultsAt >= 0f && t > resultsAt + 2.5f) step = 4;
+                if (step == 4 && ready && game.Current == GameManager.State.Results) player.Throw(menu); // again if it missed
+                if (step == 4 && backInMenuAt < 0f && game.Current == GameManager.State.Menu) backInMenuAt = t;
 
                 recorder.Capture(eyes);
                 if (backInMenuAt >= 0f && t > backInMenuAt + menuOutro) break;
@@ -110,6 +115,74 @@ namespace TennisArcade.Capture
             EndSession(savedQuality, prefs);
             Assert.IsTrue(played, "the round never started");
             Assert.IsTrue(backInMenuAt >= 0f, "the session never got back to the menu");
+        }
+
+        /// <summary>TENNIS_STILLS_DIR: hand close-ups (open, holding the racket, holding a ball) to check the poses.</summary>
+        [UnityTest]
+        public IEnumerator CaptureHandStills()
+        {
+            string dir = Environment.GetEnvironmentVariable("TENNIS_STILLS_DIR");
+            if (string.IsNullOrEmpty(dir)) Assert.Ignore("Set TENNIS_STILLS_DIR to render hand stills.");
+            int savedQuality = BeginSession();
+            yield return LoadScene();
+
+            (Transform head, Transform right, Transform left) = FreeRig();
+            Grabber rightHand = right.GetComponent<Grabber>(), leftHand = left.GetComponent<Grabber>();
+            bool grabRight = false, grabLeft = false;
+            rightHand.Gripping = () => grabRight;
+            leftHand.Gripping = () => grabLeft;
+            float z = Find("Pedestal").position.z - 0.55f;
+            head.SetPositionAndRotation(new Vector3(0f, 1.6f, z), Quaternion.Euler(20f, 0f, 0f));
+            Vector3 rightRest = new(0.2f, 1.2f, z + 0.38f), leftRest = new(-0.2f, 1.2f, z + 0.38f);
+            Quaternion ready = Quaternion.Euler(-35f, 0f, 0f); // fist tube pointing forward and up, as at a ready stance
+            right.SetPositionAndRotation(rightRest, ready);
+            left.SetPositionAndRotation(leftRest, ready);
+            for (int i = 0; i < 45; i++) yield return null; // pedestal up
+
+            var recorder = new Recorder(dir, 1280, 720);
+            Camera eyes = MakeCamera("Capture Eyes", Vector3.zero, Vector3.forward, 62f, recorder.Target);
+            eyes.transform.SetParent(head, false);
+            eyes.nearClipPlane = 0.02f;
+            Camera close = MakeCamera("Capture Close", Vector3.zero, Vector3.forward, 40f, recorder.Target);
+            close.nearClipPlane = 0.01f;
+            void Shot(string name, Vector3 from, Vector3 at)
+            {
+                close.transform.SetPositionAndRotation(from, Quaternion.LookRotation(at - from));
+                recorder.Still(close, name);
+            }
+
+            recorder.Still(eyes, "1_open_eyes");
+            Shot("2_open_palm", right.position + new Vector3(-0.28f, 0.06f, 0.12f), right.position);
+
+            // Take the racket off the stand, then a ball, the way a player would: hand to it, squeeze.
+            var racket = UnityEngine.Object.FindAnyObjectByType<Racket>();
+            right.position += racket.GripPoint - rightHand.Palm.position;
+            grabRight = true;
+            yield return new WaitForFixedUpdate();
+            yield return new WaitForFixedUpdate();
+            grabRight = false; // the racket stays in the hand
+            TennisBall ball = TennisBall.Active.Find(b => b.CanBeGrabbed);
+            left.position += ball.Body.position - leftHand.Palm.position;
+            grabLeft = true;
+            yield return new WaitForFixedUpdate();
+            yield return new WaitForFixedUpdate();
+            right.SetPositionAndRotation(rightRest, ready);
+            left.SetPositionAndRotation(leftRest, ready);
+            for (int i = 0; i < 15; i++) yield return null; // fingers settle
+            Assert.IsTrue(racket.IsHeld && leftHand.Held, "the hands did not take the racket and the ball");
+
+            recorder.Still(eyes, "3_hold_eyes");
+            Shot("4_racket_palm", right.position + new Vector3(-0.28f, 0.06f, 0.12f), right.position);
+            Shot("5_racket_back", right.position + new Vector3(0.25f, 0.12f, -0.1f), right.position);
+            Shot("6_ball_palm", left.position + new Vector3(0.28f, 0.06f, 0.12f), leftHand.Palm.position);
+            Shot("7_ball_top", left.position + new Vector3(0.05f, 0.25f, 0.2f), leftHand.Palm.position);
+            Shot("8_front", new Vector3(0.7f, 1.55f, z + 1.3f), new Vector3(0f, 1.2f, z + 0.35f));
+            Shot("9_sweet_spot", racket.HeadPosition - racket.transform.right * 0.45f, racket.HeadPosition);
+            head.rotation = Quaternion.Euler(8f, -60f, 0f); // look over at the side stand's sponsor boards
+            recorder.Still(eyes, "10_boards_side");
+
+            recorder.Finish();
+            EndSession(savedQuality, new Dictionary<string, int>());
         }
 
         // ---------------------------------------------------------------- shared setup
@@ -146,20 +219,30 @@ namespace TennisArcade.Capture
             return saved;
         }
 
-        /// <summary>Takes the rig off tracking and puts the demo player on the real racket.</summary>
-        private static DemoAutoPlayer SpawnPlayer()
+        /// <summary>Takes the rig off tracking so a test can place the head and controllers itself.</summary>
+        private static (Transform head, Transform right, Transform left) FreeRig()
         {
             Transform head = Find("Main Camera");
-            Transform controller = Find("Right Controller");
+            Transform right = Find("Right Controller");
+            Transform left = Find("Left Controller");
             DisableTracking(head);
-            DisableTracking(controller);
+            DisableTracking(right);
+            DisableTracking(left);
             // XRI's modality manager hides untracked controllers; with no headset that would hide the racket.
             foreach (MonoBehaviour behaviour in UnityEngine.Object.FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None))
                 if (behaviour.GetType().Name == "XRInputModalityManager") behaviour.enabled = false;
-            controller.gameObject.SetActive(true);
+            right.gameObject.SetActive(true);
+            left.gameObject.SetActive(true);
+            return (head, right, left);
+        }
 
+        /// <summary>Frees the rig and puts the demo player on the real racket.</summary>
+        private static DemoAutoPlayer SpawnPlayer()
+        {
+            (Transform head, Transform controller, Transform left) = FreeRig();
             var player = new GameObject("Demo Player").AddComponent<DemoAutoPlayer>();
             player.Controller = controller;
+            player.LeftController = left;
             player.Head = head;
             player.Racket = UnityEngine.Object.FindAnyObjectByType<Racket>();
             return player;
@@ -230,13 +313,19 @@ namespace TennisArcade.Capture
                     _audio.AddRange(chunk);
                 }
 
+                Still(cam, $"frame_{_index++:00000}");
+            }
+
+            /// <summary>Renders <paramref name="cam"/> once to {name}.jpg.</summary>
+            public void Still(Camera cam, string name)
+            {
                 cam.Render();
                 Graphics.Blit(Target, _ldr);
                 RenderTexture.active = _ldr;
                 _frame.ReadPixels(new Rect(0, 0, _ldr.width, _ldr.height), 0, 0);
                 _frame.Apply(false);
                 RenderTexture.active = null;
-                File.WriteAllBytes(Path.Combine(_dir, $"frame_{_index++:00000}.jpg"), _frame.EncodeToJPG(90));
+                File.WriteAllBytes(Path.Combine(_dir, $"{name}.jpg"), _frame.EncodeToJPG(90));
             }
 
             public void Finish()

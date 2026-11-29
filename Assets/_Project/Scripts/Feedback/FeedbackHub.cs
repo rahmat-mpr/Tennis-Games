@@ -142,6 +142,14 @@ namespace TennisArcade
 
         public void Button(Vector3 p) => Play(_button, p, 0.9f, 1f);
 
+        /// <summary>A menu target taken out by a ball: the target sound with a burst in its colour.</summary>
+        public void TargetPop(Vector3 p, Color color)
+        {
+            Play(_target, p, 1f, 1f);
+            Emit(burst, p, color, 55);
+            Flash(p, color, 1.5f);
+        }
+
         public void Countdown(bool go) => Play(go ? _go : _beep, NearViewer, 0.8f, 1f);
 
         /// <summary>Clock tick for the last seconds; higher and louder for the final three.</summary>

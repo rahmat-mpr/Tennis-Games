@@ -16,7 +16,7 @@ namespace TennisArcade.Editor
 
         /// <summary>
         /// Rounded slab that fills a unit cube, so a transform scale of (w, h, d) gives true circular corners of
-        /// radius <paramref name="radius"/>. The front face looks toward -Z. Unit bounds keep HitButton's box test valid.
+        /// radius <paramref name="radius"/>. The front face looks toward -Z. Unit bounds, so the transform scale sets the size.
         /// </summary>
         public static Mesh RoundedSlab(float w, float h, float d, float radius, int segments = 6)
         {

@@ -120,9 +120,17 @@ namespace TennisArcade.Editor
             }
         }
 
+        private static string PathOf(Brand brand) => $"{Folder}/{brand.Name.Replace("!", "").Replace(' ', '_')}.png";
+
         /// <summary>Renders every brand to a PNG and returns the imported textures, in brand order.</summary>
         public static Texture2D[] Bake()
         {
+            // Batch mode with -nographics has no GPU: the camera would render blank grey PNGs over the logos.
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+            {
+                Debug.LogWarning("[TennisArcade] No graphics device: sponsor logos not re-baked, reusing the PNGs on disk.");
+                return Array.ConvertAll(Brands, b => AssetDatabase.LoadAssetAtPath<Texture2D>(PathOf(b)));
+            }
             Directory.CreateDirectory(Folder);
             var garbage = new List<Object>();
             var root = new GameObject("Sponsor Art (temporary)");
@@ -174,7 +182,7 @@ namespace TennisArcade.Editor
                 pixels.Apply();
                 RenderTexture.active = null;
 
-                paths[i] = $"{Folder}/{brand.Name.Replace("!", "").Replace(' ', '_')}.png";
+                paths[i] = PathOf(brand);
                 File.WriteAllBytes(paths[i], pixels.EncodeToPNG());
                 Object.DestroyImmediate(art.gameObject);
             }

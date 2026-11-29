@@ -5,7 +5,8 @@ using UnityEngine.XR;
 namespace TennisArcade
 {
     /// <summary>
-    /// Racket glued to a controller. Hit detection is a swept test in the racket's own frame: each physics step the
+    /// Racket that rests on the pedestal until a hand takes it (<see cref="Grabber"/>), then stays glued to that
+    /// controller: no physics follow, so the pose the hit test reads is exactly the hand's. Hit detection is a swept test in the racket's own frame: each physics step the
     /// ball's previous and current positions are expressed relative to the racket's previous and current poses, and a
     /// sign change across the string plane inside the head ellipse is a hit. This cannot tunnel, however fast the swing.
     /// The face normal is the racket's local X axis (palm direction for a forehand grip).
@@ -52,27 +53,46 @@ namespace TennisArcade
         public Func<Vector3, Vector3?> AssistPointProvider { get; set; }
         public float AimAssist { get; set; }
         public bool LeftHanded { get; private set; }
+        public bool IsHeld { get; private set; }
         public XRNode HandNode => LeftHanded ? XRNode.LeftHand : XRNode.RightHand;
         public Vector3 HeadPosition => head.position;
         public float HeadSpeed { get; private set; }
 
+        /// <summary>Where the hand closes on the handle, in world space (the controller origin once held).</summary>
+        public Vector3 GripPoint => transform.TransformPoint(Quaternion.Inverse(Quaternion.Euler(gripEuler)) * -gripPosition);
+
         private Pose _previousPose;
         private bool _hasPrevious;
 
-        private void Awake() => SetLeftHanded(false);
-
-        public void SetLeftHanded(bool left)
+        /// <summary>Glue the racket to a hand; it stays there (no need to keep squeezing grip) until another hand takes it.</summary>
+        public void TakeInHand(bool left)
         {
+            IsHeld = true;
             LeftHanded = left;
-            Transform anchor = left ? leftHandAnchor : rightHandAnchor;
-            if (anchor) transform.SetParent(anchor, false);
+            transform.SetParent(left ? leftHandAnchor : rightHandAnchor, false);
             transform.SetLocalPositionAndRotation(gripPosition, Quaternion.Euler(gripEuler));
+            ResetMotion();
+        }
+
+        /// <summary>Put the racket down on <paramref name="slot"/> (the pedestal cradle).</summary>
+        public void Rest(Transform slot)
+        {
+            IsHeld = false;
+            transform.SetParent(slot, false);
+            transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+            ResetMotion();
+        }
+
+        private void ResetMotion()
+        {
             _hasPrevious = false;
             _motion.Reset();
+            HeadSpeed = 0f;
         }
 
         private void FixedUpdate()
         {
+            if (!IsHeld) return; // lying on the pedestal: it swings at nothing
             var current = new Pose(head.position, head.rotation);
             _motion.Push(current, Time.fixedTime);
             if (!_hasPrevious)
@@ -117,14 +137,16 @@ namespace TennisArcade
 
             // Velocity of the exact string point that met the ball, including the wrist rotation.
             Vector3 racketVelocity = _motion.PointVelocity(facePoint);
-            Vector3 ballVelocity = ball.Body.linearVelocity;
+            Vector3 ballVelocity = ball.Velocity;
             if (Vector3.Dot(ballVelocity - racketVelocity, normal) >= 0f) return; // already separating
 
             Vector3 velocity = HitResponse.Reflect(ballVelocity, racketVelocity, normal, restitution, tangentKeep);
             bool sweet = new Vector2(local.y, local.z).magnitude <= sweetSpotRadius;
             if (sweet) velocity *= sweetSpotBoost;
 
-            Vector3 start = contactPosition + normal * (r + 0.01f);
+            // Launch from just in front of where the strings are now, at the end of the step, not where they met the
+            // ball: the racket keeps moving after contact, and a ball left behind the face gets hit again next step.
+            Vector3 start = current.position + current.rotation * facePoint + normal * (r + 0.01f);
             float gravity = -Physics.gravity.y;
             if (velocity.z > 0f)
             {

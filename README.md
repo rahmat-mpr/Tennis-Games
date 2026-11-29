@@ -15,12 +15,14 @@ I shortlisted five ideas: target practice, brick wall, AI rally, tennis defense 
 
 | Action | How |
 | --- | --- |
-| Start a round | Swing the racket through **EASY**, **NORMAL** or **HARD** |
-| Switch racket hand | Swing through **RIGHT HAND / LEFT HAND** (the choice is saved) |
+| Pick up the racket | A stand rises out of the floor in front of you. Squeeze **grip** or **trigger** near the racket handle. The racket stays in that hand, so there is no need to keep squeezing. Whichever hand takes it is the racket hand, and the other hand can take it over the same way |
+| Pick up a ball | Squeeze **grip** or **trigger** near the ball on the stand with your free hand. A new ball appears on the stand as soon as you take one |
+| Start a round | Throw a ball at **EASY**, **NORMAL** or **HARD**, or toss it up and hit it there with the racket. You can also hit the ball straight off the stand |
+| Change the court | Throw or hit a ball at **COURT** |
 | Hit the ball | Swing at it. Swing speed, racket angle and where the ball meets the strings all change the shot |
 | Restart or go to the menu | **B / Y** on either controller at any time |
-| End of a round | Swing through **RETRY** or **MENU** |
-| Desktop debug | `1` `2` `3` start a difficulty, `R` returns to the menu |
+| End of a round | Throw or hit a ball at **RETRY** or **MENU** |
+| Desktop debug | `1` `2` `3` start a difficulty (the racket goes to the right hand), `R` returns to the menu |
 
 Stand on the yellow marker. Every ball bounces once on your side and arrives beside you, on your forehand or backhand, so you never need to walk.
 
@@ -46,7 +48,7 @@ Stand on the yellow marker. Every ball bounces once on your side and arrives bes
 
 ## Technical notes
 
-- **Hit detection never misses a ball.** Every physics step I take the ball's previous and current positions and express them in the racket's previous and current poses. A ball that crosses the string plane inside the head ellipse counts as a hit. This is a sweep, so it does not depend on collider overlap and cannot tunnel through the racket, however fast the swing. See `Racket.cs`.
+- **Hit detection never misses a ball.** Every physics step I take the ball's previous and current positions and express them in the racket's previous and current poses. A ball that crosses the string plane inside the head ellipse counts as a hit. This is a sweep, so it does not depend on collider overlap and cannot tunnel through the racket, however fast the swing. The returned ball starts just in front of where the strings are at the end of the physics step, not at the contact point, because the racket keeps moving after contact. Otherwise a fast swing could catch the same ball again on the next step. See `Racket.cs`.
 - **Hit response.** The ball reflects off the strings in the racket's frame: restitution on the normal part, friction on the tangential part, then the velocity of the exact point on the strings that met the ball is added back. That velocity includes wrist rotation. The sweet spot in the middle of the strings adds 15 % pace and stronger haptics. On top of that, a light aim assist bends the shot toward the nearest target or back inside the lines. Its strength depends on the difficulty. See `HitResponse.cs`.
 - **Serves.** BallBot solves the ballistics so each ball clears the net, bounces once and reaches a point next to the player's current head position. See `Ballistics.SolveBounceServe`.
 - **Bounces.** The ground bounce is computed by the game instead of PhysX, so a real flight matches the serve solver exactly. The net and the robot still use real PhysX collisions.
@@ -76,6 +78,16 @@ Stand on the yellow marker. Every ball bounces once on your side and arrives bes
   - Up to 3 stars light up at score thresholds set per difficulty.
   - NEW BEST, the crowd cheers, and BallBot reacts.
   - Only then do RETRY and MENU appear.
+- **Menu by ball** (`Pedestal`, `Grabber`, `MenuTarget`):
+  - In the menu and on the results screen, a glowing stand rises out of the floor in front of the player. It carries the racket, until the player takes it, and a ball. It sinks away when a round starts.
+  - The choices are round targets floating 4 m out. A thrown ball or a hit ball that flies into one presses it. Both kinds of shot get a light aim assist toward the target they are heading at.
+  - Grabbing is our own small script, not XRI interactables, for two reasons. The racket has to sit exactly on the controller for the swept hit test. And the capture bot can then squeeze the grips without an input device.
+  - The release velocity is the palm's average speed over the last ~0.1 s.
+  - Menu balls never score. A loose one disappears after 5 s.
+- **Hands** (`HandVisual`, `Shaders/HologramHand.shader`): see-through blue hologram hands built on the XR Hands sample hand mesh, posed from the controller with no hand tracking.
+  - Fingers follow the grip, and the index follows the trigger. They close into a fist round the racket handle and cup a held ball.
+  - The rig uses the OpenXR joint convention, so every finger joint bends about its local X axis.
+  - The shader has a glowing fresnel rim, slow scan lines and a fade toward the wrist, so the cut end of the mesh never shows.
 - **Ball kids** wait at the net posts. They run out to collect dead balls on their side, stoop, and jog back.
 - **Look.** One deliberate "toy stadium" style instead of raw primitives:
   - A light grade and HDR bloom (URP Volume, `Settings/Post FX.asset`). Floodlights, board rims, targets, orbs and BallBot's eyes glow.
@@ -86,7 +98,7 @@ Stand on the yellow marker. Every ball bounces once on your side and arrives bes
     - Floodlights and a ribbon board run along the roof edge. There are lit suites, an umpire's chair and players' benches.
     - The big screen behind BallBot shows the title in the menu, then the score, time and combo during a round. Nothing floats over the court.
     - All static parts are merged into one mesh per material, so the whole stadium costs a few draw calls.
-  - **Sponsors** are made-up brands, so there are no trademark or licence issues. Their logos are baked to PNGs by `Editor/SponsorArt.cs` into `Textures/Sponsors`.
+  - **Sponsors** are made-up brands, so there are no trademark or licence issues. Their logos are baked to PNGs by `Editor/SponsorArt.cs` into `Textures/Sponsors`. Baking needs a GPU: a batch build with `-nographics` keeps the PNGs already there.
     - They appear on the LED boards around the court and on the roof ribbon.
     - To use your own artwork, replace a PNG and rebuild the scene.
   - About 520 spectators wave their arms, and some wear caps. The back rows are emptier.
@@ -106,9 +118,9 @@ The build uses OpenXR on Windows with the Oculus Touch controller profile. Meta 
 
 ### Recording a preview without a headset
 
-`Assets/_Project/Tests/PlayMode/PreviewCapture.cs` records with a demo bot that plays like a person: it winds up and follows through, chops menu buttons and turns its head to follow the ball. The bot moves the real racket, so it goes through the same hit detection and scoring as a player. It uses a much stronger aim assist than the game and goes for the golden orb or a random disc. Each test saves JPG frames and `audio.wav`, which ffmpeg then turns into a video. Set one or both folders:
+`Assets/_Project/Tests/PlayMode/PreviewCapture.cs` records with a demo bot that plays like a person. It takes the racket off the stand, throws balls at menu targets or tosses one up and hits it, winds up and follows through on every swing, and turns its head to follow the ball. The bot moves the real racket, so it goes through the same hit detection and scoring as a player. It uses a much stronger aim assist than the game and goes for the golden orb or a random disc. Each test saves JPG frames and `audio.wav`, which ffmpeg then turns into a video. Set one or both folders:
 
-- `TENNIS_SESSION_DIR`: one full session through the player's eyes, in 1080p. It goes from the menu (COURT to clay, then NORMAL) through a whole 60-second round and the results, then back to the menu.
+- `TENNIS_SESSION_DIR`: one full session through the player's eyes, in 1080p. In the menu the bot takes the racket, throws a ball at COURT (clay), then tosses a ball up and hits it into NORMAL. The recording continues through a whole 60-second round and the results, and ends after a throw at MENU brings the bot back to the menu.
 - `TENNIS_CAPTURE_DIR`: a shortened Normal round from cameras beside the court.
 
 ```
@@ -119,15 +131,16 @@ ffmpeg -framerate 30 -i C:\temp\session\frame_%05d.jpg -i C:\temp\session\audio.
 
 ## What works
 
-- Racket in hand, swept hit detection, hits that react to swing speed and angle, a sweet spot, haptics.
+- Racket in hand, holographic hands that grip it, swept hit detection, hits that react to swing speed and angle, a sweet spot, haptics.
 - BallBot serves with forehand and backhand mixes, and its eyes warn you before each serve.
 - Floor targets, floating and moving orbs, the golden ×2 orb, combos, 60-second rounds, results screen, high score for each difficulty.
-- A menu you hit with the racket, three difficulty levels, a left-hand mode, restart at any time.
+- A racket you pick up from a rising stand, and a menu you play by throwing or hitting balls at targets. There are three difficulty levels, and either hand can be the racket hand. You can restart at any time.
 
 ## What is missing or cut
 
 - **No spin.** There is no Magnus effect or topspin. The ball only spins for looks.
 - **No rally mode.** A boss mode where BallBot returns your shots was planned as a stretch goal and cut to keep the scope safe.
+- **No joystick movement.** Locomotion is off for comfort, and every serve is aimed beside your head, so you never need to walk. Stepping sideways in the room still works.
 - **No full UI system.** Only world-space text is used: no settings menu and no comfort options such as seated height.
 - **Most of the art is still built from primitives.** It is styled on purpose (see *Look*), but the crowd has no animated characters. The racket, ball and BallBot use Sketchfab models.
 

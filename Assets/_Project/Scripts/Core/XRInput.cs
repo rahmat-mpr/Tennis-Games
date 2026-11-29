@@ -19,6 +19,13 @@ namespace TennisArcade
             return device.isValid && device.TryGetFeatureValue(usage, out bool pressed) && pressed;
         }
 
+        /// <summary>An analog control such as grip or trigger, 0 when the device is missing.</summary>
+        public static float Axis(XRNode node, InputFeatureUsage<float> usage)
+        {
+            InputDevice device = InputDevices.GetDeviceAtXRNode(node);
+            return device.isValid && device.TryGetFeatureValue(usage, out float value) ? value : 0f;
+        }
+
         /// <summary>B or Y on either controller.</summary>
         public static bool AnySecondaryButton() =>
             IsPressed(XRNode.LeftHand, CommonUsages.secondaryButton) || IsPressed(XRNode.RightHand, CommonUsages.secondaryButton);

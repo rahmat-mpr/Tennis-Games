@@ -19,7 +19,9 @@ namespace TennisArcade
         [SerializeField] private Hud hud;
         [SerializeField] private GameObject menuRoot;
         [SerializeField] private GameObject resultsRoot;
-        [SerializeField] private HitButton handButton;
+        [SerializeField] private Pedestal pedestal;
+        [SerializeField] private Grabber[] hands;
+        [SerializeField, Range(0f, 1f)] private float menuAimAssist = 0.7f;
         [SerializeField] private MusicDirector music;
         [SerializeField] private Crowd crowd;
         [SerializeField] private float goldenDuration = 8f;
@@ -30,7 +32,7 @@ namespace TennisArcade
         [SerializeField] private CourtSurface[] surfaces;
         [SerializeField] private Renderer courtRenderer;
         [SerializeField] private Renderer apronRenderer;
-        [SerializeField] private HitButton courtButton;
+        [SerializeField] private MenuTarget courtTarget;
 
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         private int _surfaceIndex;
@@ -70,12 +72,17 @@ namespace TennisArcade
         private void Start()
         {
             AudioListener.volume = masterVolume;
-            racket.AssistPointProvider = targets.GetAssistPoint;
-            racket.SetLeftHanded(PlayerPrefs.GetInt("lefty", 0) == 1);
-            RefreshHandLabel();
+            racket.AssistPointProvider = AssistPoint;
+            foreach (Grabber hand in hands) hand.AssistPointProvider = landing => InMenus ? MenuTarget.AssistPoint(hand.Palm.position, landing) : null;
             ApplySurface(PlayerPrefs.GetInt("court", 0));
             GoToMenu();
         }
+
+        private bool InMenus => Current is State.Menu or State.Results;
+
+        /// <summary>Racket aim assist: toward the menu targets on a menu screen, toward the court targets in a round.</summary>
+        private Vector3? AssistPoint(Vector3 landing) =>
+            InMenus ? MenuTarget.AssistPoint(racket.HeadPosition, landing) : targets.GetAssistPoint(landing);
 
         public void CycleCourt() => ApplySurface(_surfaceIndex + 1);
 
@@ -89,7 +96,7 @@ namespace TennisArcade
             feedback.DustColor = surface.dustColor;
             Tint(courtRenderer, surface.courtColor);
             Tint(apronRenderer, surface.apronColor);
-            if (courtButton) courtButton.SetLabel($"COURT\n{surface.displayName.ToUpperInvariant()}");
+            if (courtTarget) courtTarget.SetLabel($"COURT\n{surface.displayName.ToUpperInvariant()}");
         }
 
         private static void Tint(Renderer renderer, Color color)
@@ -100,12 +107,14 @@ namespace TennisArcade
             renderer.SetPropertyBlock(block);
         }
 
-        // ---- Menu button targets (wired as persistent UnityEvents by the scene builder) ----
+        // ---- Menu targets (wired as persistent UnityEvents by the scene builder) ----
 
         public void StartGame(int difficultyIndex)
         {
             _difficultyIndex = Mathf.Clamp(difficultyIndex, 0, difficulties.Length - 1);
             _difficulty = difficulties[_difficultyIndex];
+            if (!racket.IsHeld) racket.TakeInHand(false); // desktop keys or a capture: a round always starts racket in hand
+            pedestal.Lower();
             StopAllCoroutines();
             StartCoroutine(CountdownThenPlay());
         }
@@ -120,19 +129,14 @@ namespace TennisArcade
             Current = State.Menu;
             menuRoot.SetActive(true);
             resultsRoot.SetActive(false);
+            pedestal.Raise();
+            racket.AimAssist = menuAimAssist;
             hud.ShowScoreboard(false);
             hud.ShowResults("");
             hud.ShowStars(false);
             hud.SetHighScores(HighScoreSummary());
             music.SetMood(MusicDirector.Mood.Menu);
             crowd.SetBuzz(0.7f);
-        }
-
-        public void ToggleHand()
-        {
-            racket.SetLeftHanded(!racket.LeftHanded);
-            PlayerPrefs.SetInt("lefty", racket.LeftHanded ? 1 : 0);
-            RefreshHandLabel();
         }
 
         // ---- Flow ----
@@ -229,6 +233,8 @@ namespace TennisArcade
 
             yield return new WaitForSeconds(0.6f);
             resultsRoot.SetActive(true);
+            pedestal.Raise();
+            racket.AimAssist = menuAimAssist;
         }
 
         private string ResultsText(int score, string bestLine, string stats) =>
@@ -349,11 +355,6 @@ namespace TennisArcade
             feedback.Stinger();
             music.Duck(0.6f);
             crowd.Cheer(Mathf.Clamp01(0.5f + combo / 20f));
-        }
-
-        private void RefreshHandLabel()
-        {
-            if (handButton) handButton.SetLabel(racket.LeftHanded ? "LEFT\nHAND" : "RIGHT\nHAND");
         }
 
         private string HighScoreSummary()

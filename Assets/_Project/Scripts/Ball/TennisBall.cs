@@ -7,11 +7,13 @@ namespace TennisArcade
     /// <summary>
     /// One pooled ball. Gravity and net/target contacts come from PhysX; the ground bounce is done by hand
     /// so the flight matches <see cref="Ballistics"/> exactly and the referee logic sees every bounce.
+    /// Round balls go Served → Returned → Resolved. Menu balls (from the pedestal) are Held, on the stand or
+    /// in a hand, or Free once thrown, dropped or hit; they never score and only count against menu targets.
     /// </summary>
     [RequireComponent(typeof(Rigidbody))]
     public class TennisBall : MonoBehaviour
     {
-        public enum Phase { Served, Returned, Resolved }
+        public enum Phase { Served, Returned, Resolved, Held, Free }
 
         /// <summary>Raised once per ball when the point is decided.</summary>
         public static event Action<TennisBall, ShotOutcome> Resolved;
@@ -41,6 +43,9 @@ namespace TennisArcade
         private float _missZ;
         private int _bouncesWhileServed;
         private float _resolvedAt;
+        private Transform _holder;
+        private bool _inHand;
+        private float _freeUntil;
 
         private void Awake() => Body = GetComponent<Rigidbody>();
 
@@ -59,6 +64,7 @@ namespace TennisArcade
 
             transform.position = position;
             gameObject.SetActive(true);
+            Body.isKinematic = false;
             Body.position = position;
             Body.linearVelocity = velocity;
             Body.angularVelocity = Vector3.zero;
@@ -70,13 +76,68 @@ namespace TennisArcade
         public static readonly Color NormalTrail = new(0.85f, 1f, 0.35f);
         private const float RollingDrag = 1.5f;
         private const float ClaimedTimeout = 6f;
+        private const float FreeLifetime = 5f; // a loose menu ball vanishes this long after it was last thrown or hit
 
-        public bool CanBeHit => State == Phase.Served;
+        /// <summary>A served ball, a loose menu ball, or one sitting on the stand (hit it off like a tee).</summary>
+        public bool CanBeHit => State is Phase.Served or Phase.Free || (State == Phase.Held && !_inHand);
+
+        /// <summary>Menu balls on the stand or loose (catching counts) can be picked up.</summary>
+        public bool CanBeGrabbed => State == Phase.Free || (State == Phase.Held && !_inHand);
+
+        public bool InHand => State == Phase.Held && _inHand;
+
+        /// <summary>Velocity for hit tests: a held ball has no physics velocity of its own.</summary>
+        public Vector3 Velocity => Body.isKinematic ? Vector3.zero : Body.linearVelocity;
+
+        /// <summary>Menu ball: rest on <paramref name="holder"/> (the stand or a palm) until thrown or hit.</summary>
+        public void Hold(Transform holder, bool inHand, FeedbackHub feedback)
+        {
+            gameObject.SetActive(true);
+            if (feedback) _feedback = feedback;
+            _targets = null;
+            Claimed = false;
+            State = Phase.Held;
+            _holder = holder;
+            _inHand = inHand;
+            Body.isKinematic = true;
+            FollowHolder();
+            PreviousPosition = Body.position;
+            if (trail)
+            {
+                trail.emitting = false;
+                trail.Clear();
+            }
+        }
+
+        /// <summary>Let go of a held menu ball with <paramref name="velocity"/>.</summary>
+        public void Throw(Vector3 velocity)
+        {
+            Release();
+            Body.linearVelocity = velocity;
+            Body.angularVelocity = Vector3.zero;
+        }
+
+        private void Release()
+        {
+            State = Phase.Free;
+            _holder = null;
+            _inHand = false;
+            _freeUntil = Time.time + FreeLifetime;
+            Body.isKinematic = false;
+            if (trail) trail.emitting = true;
+        }
+
+        private void FollowHolder()
+        {
+            Body.position = _holder.position;
+            transform.position = _holder.position;
+        }
 
         /// <summary>Called by the racket on contact.</summary>
         public void Hit(Vector3 position, Vector3 velocity)
         {
-            State = Phase.Returned;
+            if (State == Phase.Served) State = Phase.Returned;
+            else Release(); // a menu ball off the stand or out of the air stays a menu ball
             Body.position = position;
             Body.linearVelocity = velocity;
             Body.angularVelocity = Vector3.Cross(Vector3.up, velocity) * 2f; // ponytail: cosmetic spin only, no Magnus
@@ -86,6 +147,9 @@ namespace TennisArcade
         public void Despawn()
         {
             Claimed = false;
+            _holder = null;
+            _inHand = false;
+            if (State is Phase.Held or Phase.Free) State = Phase.Resolved; // so a grabber or stand lets go of it
             gameObject.SetActive(false);
         }
 
@@ -108,6 +172,13 @@ namespace TennisArcade
 
         private void FixedUpdate()
         {
+            if (State == Phase.Held)
+            {
+                if (_holder) FollowHolder();
+                PreviousPosition = Body.position;
+                return;
+            }
+
             Vector3 pos = Body.position;
             Vector3 vel = Body.linearVelocity;
 
@@ -133,9 +204,11 @@ namespace TennisArcade
             float stayFor = Claimed ? ClaimedTimeout : despawnDelay;
             if (State == Phase.Resolved && Time.time > _resolvedAt + stayFor)
                 Despawn();
+            else if (State == Phase.Free && Time.time > _freeUntil)
+                Despawn();
             else if (pos.y < -2f || Mathf.Abs(pos.z) > 40f || Mathf.Abs(pos.x) > 40f)
             {
-                if (State != Phase.Resolved) Resolve(State == Phase.Served ? ShotKind.Missed : ShotKind.Out, 0, null, pos);
+                if (State is Phase.Served or Phase.Returned) Resolve(State == Phase.Served ? ShotKind.Missed : ShotKind.Out, 0, null, pos);
                 Despawn();
             }
 
@@ -144,6 +217,7 @@ namespace TennisArcade
 
         private void LateUpdate()
         {
+            if (State == Phase.Held && _holder) transform.position = _holder.position; // no lag behind the hand on screen
             if (!blobShadow) return;
             Vector3 p = transform.position;
             float heightFade = Mathf.Clamp01(1f - p.y / 4f);
@@ -177,6 +251,13 @@ namespace TennisArcade
 
         private void OnTriggerEnter(Collider other)
         {
+            // Menu ball: a thrown or hit ball that flies into a menu target presses it and is used up.
+            if (State == Phase.Free && Body.linearVelocity.sqrMagnitude > 4f && other.TryGetComponent(out MenuTarget menuTarget)
+                && menuTarget.Hit(Body.position))
+            {
+                Despawn();
+                return;
+            }
             if (State != Phase.Returned) return;
             if (other.TryGetComponent(out Target target) && target.IsFloating && target.IsAlive)
                 Resolve(ShotKind.In, target.Points, target, Body.position);

@@ -47,15 +47,19 @@ namespace TennisArcade.Editor
             BallMachine machine = BuildBallBot(ballTemplate, head, racket, targets, feedback);
             (Hud hud, TMP_Text highScores, Transform scoreAnchor) = BuildHud();
             Set(feedback, "scoreTarget", scoreAnchor);
+            Grabber[] hands = BuildHands(racket, rightHand, leftHand);
+            Pedestal pedestal = BuildPedestal(racket, ballTemplate, feedback);
 
             var game = new GameObject("Game").AddComponent<GameManager>();
-            (GameObject menu, HitButton handButton, HitButton courtButton) = BuildMenu(game, racket, feedback, highScores);
-            GameObject results = BuildResults(game, racket, feedback);
+            (GameObject menu, MenuTarget courtTarget) = BuildMenu(game, feedback);
+            GameObject results = BuildResults(game, feedback);
 
             Set(game, "surfaces", CreateSurfaces());
             Set(game, "courtRenderer", courtRenderer);
             Set(game, "apronRenderer", apronRenderer);
-            Set(game, "courtButton", courtButton);
+            Set(game, "courtTarget", courtTarget);
+            Set(game, "pedestal", pedestal);
+            Set(game, "hands", hands);
             Set(hud, "highScoreText", highScores);
             Set(game, "difficulties", difficulties);
             Set(game, "machine", machine);
@@ -65,7 +69,6 @@ namespace TennisArcade.Editor
             Set(game, "hud", hud);
             Set(game, "menuRoot", menu);
             Set(game, "resultsRoot", results);
-            Set(game, "handButton", handButton);
             Set(game, "music", music);
             Set(game, "crowd", crowd);
 
@@ -308,8 +311,10 @@ namespace TennisArcade.Editor
                 Prim(PrimitiveType.Cylinder, "Frame", head, Vector3.zero, new Vector3(0.32f, 0.016f, 0.38f), frame, rotation: faceUp);
                 Prim(PrimitiveType.Cylinder, "Strings", head, Vector3.zero, new Vector3(0.28f, 0.018f, 0.34f), strings, rotation: faceUp);
             }
-            Prim(PrimitiveType.Cylinder, "Sweet Spot", head, Vector3.zero, new Vector3(0.08f, 0.012f, 0.08f),
-                Mat("Racket Sweet Spot", new Color(1f, 0.85f, 0.25f), unlit: true), rotation: Quaternion.Euler(0f, 0f, 90f));
+            // As thin as the strings and see-through: a hint of where to aim, not a disc sitting on the face.
+            Prim(PrimitiveType.Cylinder, "Sweet Spot", head, Vector3.zero, new Vector3(0.08f, 0.001f, 0.08f),
+                SeeThrough(Mat("Racket Sweet Spot", new Color(1f, 0.85f, 0.25f, 0.3f), unlit: true), additive: false),
+                rotation: Quaternion.Euler(0f, 0f, 90f));
 
             // Swing trail from the tip of the head; Racket turns emission on only during fast swings.
             var trailGo = new GameObject("Swing Trail");
@@ -544,7 +549,10 @@ namespace TennisArcade.Editor
             var hud = new GameObject("Hud").AddComponent<Hud>();
             // The score lives on the stadium's big screen (built by BuildStadium), so nothing floats over the court.
             Vector3 screenFront = BigScreen + new Vector3(0f, 0f, -0.15f);
-            TextMeshPro title = Text("Big Screen Title", hud.transform, screenFront, "TARGET RUSH", 18f, new Color(1f, 0.85f, 0.25f), BigScreenSize.x - 1f, 2.6f);
+            TextMeshPro title = Text("Big Screen Title", hud.transform, screenFront + new Vector3(0f, 0.45f, 0f), "TARGET RUSH", 16f, new Color(1f, 0.85f, 0.25f),
+                BigScreenSize.x - 1f, 2.2f);
+            // Best scores under the title, hidden with it while a round shows the live score.
+            TextMeshPro highScores = Text("High Scores", title.transform, new Vector3(0f, -1.55f, 0f), "", 6f, new Color(0.8f, 0.9f, 1f), BigScreenSize.x - 1f, 0.8f);
             Transform board = new GameObject("Scoreboard").transform;
             board.SetParent(hud.transform, false);
             board.localPosition = screenFront;
@@ -560,7 +568,8 @@ namespace TennisArcade.Editor
             TextMeshPro message = Text("Message", hud.transform, new Vector3(0f, 1.8f, PlayerZ + 3.2f), "", 2.6f, Color.white, 4f, 1f);
             message.outlineWidth = 0.15f;
             message.gameObject.SetActive(false);
-            TextMeshPro results = Text("Results", hud.transform, new Vector3(0f, 1.95f, PlayerZ + 2.6f), "", 1.2f, Color.white, 4f, 2f);
+            // Results card sits a little high, so the RETRY / MENU targets show under it from the player's eyes.
+            TextMeshPro results = Text("Results", hud.transform, new Vector3(0f, 2.13f, PlayerZ + 2.6f), "", 1.2f, Color.white, 4f, 2f);
             results.textWrappingMode = TextWrappingModes.Normal;
             results.gameObject.SetActive(false);
 
@@ -570,14 +579,14 @@ namespace TennisArcade.Editor
             var stars = new Renderer[3];
             for (int i = 0; i < stars.Length; i++)
             {
-                GameObject star = Prim(PrimitiveType.Cube, $"Star {i + 1}", hud.transform, new Vector3(-0.32f + 0.32f * i, 1.86f, PlayerZ + 2.58f),
+                GameObject star = Prim(PrimitiveType.Cube, $"Star {i + 1}", hud.transform, new Vector3(-0.32f + 0.32f * i, 2.04f, PlayerZ + 2.58f),
                     Vector3.one * 0.2f, gem, castShadows: false);
                 star.GetComponent<MeshFilter>().sharedMesh = starMesh;
                 stars[i] = star.GetComponent<Renderer>();
             }
             Set(hud, "stars", stars);
             // Dark backing card so the far scoreboard never shows through the results text.
-            GameObject panel = Framed("Results Panel", hud.transform, new Vector3(0f, 1.92f, PlayerZ + 2.7f), new Vector3(2.4f, 1.3f, 0.04f), 0.18f,
+            GameObject panel = Framed("Results Panel", hud.transform, new Vector3(0f, 2.1f, PlayerZ + 2.7f), new Vector3(2.4f, 1.3f, 0.04f), 0.18f,
                 Mat("Results Panel", new Color(0.04f, 0.06f, 0.14f)), Mat("Board Rim Cyan", new Color(0.2f, 0.85f, 1f) * 1.4f, unlit: true), 0.05f, castShadows: false);
             panel.SetActive(false);
             Set(hud, "resultsPanel", panel);
@@ -590,18 +599,18 @@ namespace TennisArcade.Editor
             Set(hud, "messageText", message);
             Set(hud, "resultsText", results);
             board.gameObject.SetActive(false);
-
-            TextMeshPro highScores = Text("High Scores", null, new Vector3(0f, 1.5f, PlayerZ + 2.4f), "", 0.8f, new Color(0.8f, 0.9f, 1f), 4f, 0.4f);
             return (hud, highScores, score.transform);
         }
 
-        private static (GameObject menu, HitButton handButton, HitButton courtButton) BuildMenu(GameManager game, Racket racket, FeedbackHub feedback, TMP_Text highScores)
+        // Menu targets float 4 m out over the player's side of the court: far enough to need a real throw or shot,
+        // low enough to stay under the big screen from the player's eyes.
+        private const float MenuTargetDistance = 4f;
+
+        private static (GameObject menu, MenuTarget courtTarget) BuildMenu(GameManager game, FeedbackHub feedback)
         {
             var menu = new GameObject("Menu");
             menu.transform.position = new Vector3(0f, 0f, PlayerZ);
-            // No title here: the big screen shows TARGET RUSH in the menu, right above this line from the player's eyes.
-            Text("Subtitle", menu.transform, new Vector3(0f, 1.75f, 2.4f), "swing your racket through a block", 0.9f, Color.white, 4f, 0.3f);
-            highScores.transform.SetParent(menu.transform, true);
+            // No title or best scores here: the big screen shows both in the menu. The pedestal says what to do.
 
             (string label, Color color)[] modes =
             {
@@ -611,51 +620,197 @@ namespace TennisArcade.Editor
             };
             for (int i = 0; i < modes.Length; i++)
             {
-                HitButton button = Button(modes[i].label, menu.transform, new Vector3(-0.5f + 0.5f * i, 1.25f, 0.75f), modes[i].label, modes[i].color, racket, feedback);
-                UnityEventTools.AddIntPersistentListener(button.onPressed, game.StartGame, i);
+                var position = new Vector3((i - 1) * 1.4f, i == 1 ? 1.35f : 1.2f, MenuTargetDistance);
+                MenuTarget target = MenuTargetAt(modes[i].label, menu.transform, position, 0.48f, modes[i].label, modes[i].color, feedback);
+                UnityEventTools.AddIntPersistentListener(target.onHit, game.StartGame, i);
             }
 
-            HitButton hand = Button("Hand", menu.transform, new Vector3(0.95f, 1.0f, 0.55f), "RIGHT\nHAND", new Color(0.35f, 0.45f, 0.8f), racket, feedback);
-            UnityEventTools.AddPersistentListener(hand.onPressed, game.ToggleHand);
-            HitButton court = Button("Court", menu.transform, new Vector3(-0.95f, 1.0f, 0.55f), "COURT\nHARD", new Color(0.85f, 0.6f, 0.4f), racket, feedback);
-            UnityEventTools.AddPersistentListener(court.onPressed, game.CycleCourt);
-            return (menu, hand, court);
+            MenuTarget court = MenuTargetAt("Court", menu.transform, new Vector3(2.7f, 0.8f, MenuTargetDistance), 0.38f, "COURT\nHARD",
+                new Color(0.85f, 0.6f, 0.4f), feedback);
+            UnityEventTools.AddPersistentListener(court.onHit, game.CycleCourt);
+            return (menu, court);
         }
 
-        private static GameObject BuildResults(GameManager game, Racket racket, FeedbackHub feedback)
+        private static GameObject BuildResults(GameManager game, FeedbackHub feedback)
         {
             var results = new GameObject("Results Menu");
             results.transform.position = new Vector3(0f, 0f, PlayerZ);
-            HitButton retry = Button("RETRY", results.transform, new Vector3(-0.3f, 1.2f, 0.75f), "RETRY", new Color(0.4f, 0.95f, 0.45f), racket, feedback);
-            UnityEventTools.AddPersistentListener(retry.onPressed, game.Retry);
-            HitButton menu = Button("MENU", results.transform, new Vector3(0.3f, 1.2f, 0.75f), "MENU", new Color(0.35f, 0.45f, 0.8f), racket, feedback);
-            UnityEventTools.AddPersistentListener(menu.onPressed, game.GoToMenu);
+            // Low, under the results card from the player's eyes.
+            MenuTarget retry = MenuTargetAt("RETRY", results.transform, new Vector3(-1.1f, 0.9f, MenuTargetDistance), 0.42f, "RETRY",
+                new Color(0.4f, 0.95f, 0.45f), feedback);
+            UnityEventTools.AddPersistentListener(retry.onHit, game.Retry);
+            MenuTarget menu = MenuTargetAt("MENU", results.transform, new Vector3(1.1f, 0.9f, MenuTargetDistance), 0.42f, "MENU",
+                new Color(0.3f, 0.6f, 1f), feedback);
+            UnityEventTools.AddPersistentListener(menu.onHit, game.GoToMenu);
             results.SetActive(false);
             return results;
         }
 
-        private static HitButton Button(string name, Transform parent, Vector3 localPos, string label, Color color, Racket racket, FeedbackHub feedback)
+        /// <summary>Round target facing the player: a coloured disc with a white ring and a glowing rim, the label on top, and a ball trigger around it.</summary>
+        private static MenuTarget MenuTargetAt(string name, Transform parent, Vector3 localPos, float radius, string label, Color color, FeedbackHub feedback)
         {
-            var root = new GameObject($"Button {name}");
+            var root = new GameObject($"Target {name}");
             root.transform.SetParent(parent, false);
             root.transform.localPosition = localPos;
-            // Rounded "candy" button: a bright cap on a darker lip, white label with an outline.
-            Mesh rounded = ArtFactory.RoundedSlab(0.34f, 0.26f, 0.16f, 0.07f);
-            GameObject body = Prim(PrimitiveType.Cube, "Body", root.transform, Vector3.zero, new Vector3(0.34f, 0.26f, 0.16f), Mat($"Button {name}", color));
-            body.GetComponent<MeshFilter>().sharedMesh = rounded;
-            GameObject lip = Prim(PrimitiveType.Cube, "Lip", body.transform, new Vector3(0f, -0.12f, 0.2f), new Vector3(1f, 1f, 0.8f),
-                Mat($"Button {name} Lip", new Color(color.r * 0.55f, color.g * 0.55f, color.b * 0.55f)));
-            lip.GetComponent<MeshFilter>().sharedMesh = rounded;
-            TextMeshPro text = Text("Label", root.transform, new Vector3(0f, 0f, -0.085f), label, 0.55f, Color.white, 0.34f, 0.26f);
-            text.outlineWidth = 0.3f;
-            text.outlineColor = new Color32(10, 12, 30, 255);
+            var trigger = root.AddComponent<SphereCollider>();
+            trigger.isTrigger = true;
+            trigger.radius = radius * 1.1f; // a ball clipping the rim still counts
 
-            var button = root.AddComponent<HitButton>();
-            Set(button, "racket", racket);
-            Set(button, "feedback", feedback);
-            Set(button, "body", body.transform);
-            Set(button, "label", text);
-            return button;
+            Transform face = new GameObject("Face").transform;
+            face.SetParent(root.transform, false);
+            FlatLayer("Rim", face, SavedFlat("Menu Target Rim", ArtFactory.FlatArc(0.94f, 1.08f, 0f, 360f)), radius,
+                Mat($"Menu Target {name} Rim", color * 1.8f, unlit: true), 0f); // HDR, so it blooms
+            FlatLayer("Fill", face, SavedFlat("Menu Target Disc", ArtFactory.FlatDisc(1f)), radius, Mat($"Menu Target {name}", color, unlit: true), -0.004f);
+            FlatLayer("Ring", face, SavedFlat("Menu Target Ring", ArtFactory.FlatArc(0.78f, 0.88f, 0f, 360f)), radius,
+                Mat("Menu Target White", new Color(0.95f, 0.96f, 1f), unlit: true), -0.008f);
+            // Shrinks to fit inside the white ring; dark lettering on the bright discs, white on the darker ones.
+            bool bright = 0.2126f * color.r + 0.7152f * color.g + 0.0722f * color.b > 0.6f;
+            TextMeshPro text = Text("Label", face, new Vector3(0f, 0f, -0.02f), label, radius * 4.4f, bright ? new Color(0.06f, 0.08f, 0.2f) : Color.white,
+                radius * 1.45f, radius * 1.2f);
+            text.enableAutoSizing = true;
+            text.fontSizeMin = radius;
+            text.fontSizeMax = radius * 4.4f;
+            if (!bright)
+            {
+                text.outlineWidth = 0.25f;
+                text.outlineColor = new Color32(10, 12, 30, 255);
+            }
+
+            var target = root.AddComponent<MenuTarget>();
+            Set(target, "face", face);
+            Set(target, "label", text);
+            Set(target, "feedback", feedback);
+            Set(target, "color", color);
+            return target;
+        }
+
+        private static void FlatLayer(string name, Transform parent, Mesh mesh, float scale, Material mat, float z)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = new Vector3(0f, 0f, z);
+            go.transform.localScale = Vector3.one * scale;
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = mat;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+        }
+
+        private static Mesh SavedFlat(string name, Mesh mesh)
+        {
+            mesh.name = name;
+            return ArtFactory.SaveMesh(mesh);
+        }
+
+        private const string HandModels = "Assets/Samples/XR Hands/1.8.1/HandVisualizer/Models";
+
+        /// <summary>
+        /// A grabber and a posed hand mesh on each controller, with a palm point where a held ball sits.
+        /// The XR Hands sample hand is modelled flat: fingers +Z, back of the hand +Y, little finger +X on the right hand.
+        /// The controller's grip pose runs +Z along the tube of the closed fingers (little finger to thumb), +X to the
+        /// player's right, +Y back toward the wrist; so the hand turns fingers onto -Y and the back of the hand onto the
+        /// outside, and sits so the closed fingers wrap the racket handle on the controller's Z axis.
+        /// </summary>
+        private static Grabber[] BuildHands(Racket racket, Transform right, Transform left)
+        {
+            var hands = new Grabber[2];
+            Transform[] controllers = { right, left };
+            Material hologram = AssetDatabase.LoadAssetAtPath<Material>($"{Root}/Materials/Hand Hologram.mat");
+            if (!hologram)
+            {
+                hologram = new Material(Shader.Find("TennisArcade/Hologram Hand"));
+                AssetDatabase.CreateAsset(hologram, $"{Root}/Materials/Hand Hologram.mat");
+            }
+            for (int i = 0; i < 2; i++)
+            {
+                bool isLeft = i == 1;
+                float side = isLeft ? -1f : 1f;
+                hands[i] = controllers[i].gameObject.AddComponent<Grabber>();
+                Set(hands[i], "left", isLeft);
+                Set(hands[i], "racket", racket);
+
+                Transform palm = new GameObject("Palm").transform;
+                var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"{HandModels}/{(isLeft ? "Left" : "Right")}Hand.fbx");
+                if (asset)
+                {
+                    var model = (GameObject)PrefabUtility.InstantiatePrefab(asset, controllers[i]);
+                    model.name = isLeft ? "Left Hand Model" : "Right Hand Model";
+                    model.transform.SetLocalPositionAndRotation(new Vector3(0.028f * side, 0.012f, 0.008f),
+                        Quaternion.LookRotation(Vector3.down, isLeft ? Vector3.left : Vector3.right));
+                    foreach (var skin in model.GetComponentsInChildren<SkinnedMeshRenderer>())
+                    {
+                        skin.sharedMaterial = hologram;
+                        skin.shadowCastingMode = ShadowCastingMode.Off; // light, not flesh
+                    }
+                    Set(model.AddComponent<HandVisual>(), "grabber", hands[i]);
+                    // Held ball: 5.5 cm out of the palm (ball radius plus palm skin), a little toward the fingers.
+                    palm.SetParent(model.transform, false);
+                    palm.localPosition = new Vector3(0f, -0.056f, -0.012f);
+                    palm.SetParent(controllers[i], true);
+                }
+                else
+                {
+                    Debug.LogWarning($"[TennisArcade] {HandModels} missing (import the XR Hands HandVisualizer sample): no hand meshes.");
+                    palm.SetParent(controllers[i], false);
+                    palm.localPosition = new Vector3(0f, -0.03f, 0.06f);
+                }
+                Set(hands[i], "palm", palm);
+            }
+            return hands;
+        }
+
+        /// <summary>
+        /// The menu stand half a metre in front of the player: a column with light rings and a tray that carries the
+        /// racket (hovering, handle toward the player) and a ball. Pedestal raises it out of the floor.
+        /// </summary>
+        private static Pedestal BuildPedestal(Racket racket, TennisBall ballTemplate, FeedbackHub feedback)
+        {
+            const float top = 0.95f;
+            Transform root = new GameObject("Pedestal").transform;
+            root.position = new Vector3(0f, 0f, PlayerZ + 0.55f);
+            Transform lift = new GameObject("Lift").transform;
+            lift.SetParent(root, false);
+            Material metal = Mat("Pedestal Metal", new Color(0.13f, 0.15f, 0.22f));
+            Material glow = Mat("Pedestal Glow", new Color(0.2f, 0.85f, 1f) * 2f, unlit: true); // HDR, so it blooms
+
+            Prim(PrimitiveType.Cylinder, "Base", lift, new Vector3(0f, 0.04f, 0f), new Vector3(0.42f, 0.04f, 0.42f), metal);
+            Prim(PrimitiveType.Cylinder, "Column", lift, new Vector3(0f, top / 2f, 0f), new Vector3(0.14f, top / 2f, 0.14f), metal);
+            foreach (float y in new[] { 0.3f, 0.55f, 0.8f })
+                Prim(PrimitiveType.Cylinder, "Light Ring", lift, new Vector3(0f, y, 0f), new Vector3(0.16f, 0.006f, 0.16f), glow, castShadows: false);
+            GameObject tray = Framed("Tray", lift, new Vector3(0f, top, 0f), new Vector3(0.56f, 0.62f, 0.05f), 0.08f, metal, glow, 0.015f);
+            tray.transform.localRotation = Quaternion.Euler(90f, 0f, 0f); // lay the panel flat; its rim shows around the edge below
+            Prim(PrimitiveType.Cylinder, "Ball Cup", lift, new Vector3(-0.14f, top + 0.03f, -0.1f), new Vector3(0.09f, 0.008f, 0.09f), glow, castShadows: false);
+
+            Transform ballSlot = new GameObject("Ball Slot").transform;
+            ballSlot.SetParent(lift, false);
+            ballSlot.localPosition = new Vector3(-0.14f, top + 0.08f, -0.1f);
+            // Racket hovers over the tray, handle toward the player's hand, strings up.
+            Transform racketSlot = new GameObject("Racket Slot").transform;
+            racketSlot.SetParent(lift, false);
+            racketSlot.SetLocalPositionAndRotation(new Vector3(0.13f, top + 0.2f, -0.24f), Quaternion.LookRotation(new Vector3(0f, -0.25f, 1f), Vector3.left));
+            racket.transform.SetParent(racketSlot, false);
+            racket.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+
+            GameObject floorGlow = new GameObject("Floor Glow");
+            floorGlow.transform.SetParent(root, false);
+            floorGlow.transform.localScale = Vector3.zero;
+            FlatLayer("Ring", floorGlow.transform, SavedFlat("Pedestal Floor Ring", ArtFactory.FlatArc(0.34f, 0.4f, 0f, 360f)), 1f, glow, 0f);
+            floorGlow.transform.GetChild(0).SetLocalPositionAndRotation(new Vector3(0f, 0.006f, 0f), Quaternion.Euler(90f, 0f, 0f));
+
+            TextMeshPro hint = Text("Hint", lift, new Vector3(0f, top + 0.3f, 0.32f), "GRAB THE RACKET", 0.55f, new Color(0.75f, 0.95f, 1f), 1.2f, 0.3f);
+            hint.outlineWidth = 0.2f;
+            hint.outlineColor = new Color32(10, 12, 30, 255);
+
+            var pedestal = root.gameObject.AddComponent<Pedestal>();
+            Set(pedestal, "lift", lift);
+            Set(pedestal, "floorGlow", floorGlow.transform);
+            Set(pedestal, "ballSlot", ballSlot);
+            Set(pedestal, "racketSlot", racketSlot);
+            Set(pedestal, "racket", racket);
+            Set(pedestal, "ballTemplate", ballTemplate);
+            Set(pedestal, "feedback", feedback);
+            Set(pedestal, "hint", hint);
+            return pedestal;
         }
 
         // ---------------------------------------------------------------- assets
@@ -736,14 +891,21 @@ namespace TennisArcade.Editor
         {
             Material mat = ParticleMat(name);
             mat.SetColor("_BaseColor", color);
-            mat.SetFloat("_Surface", 1f);
-            mat.SetFloat("_Blend", 2f); // additive
-            mat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
-            mat.SetFloat("_DstBlend", (float)BlendMode.One);
-            mat.SetFloat("_SrcBlendAlpha", (float)BlendMode.One);
-            mat.SetFloat("_DstBlendAlpha", (float)BlendMode.One);
-            mat.SetFloat("_ZWrite", 0f);
             mat.SetFloat("_Cull", (float)CullMode.Off);
+            return SeeThrough(mat, additive: true);
+        }
+
+        /// <summary>Makes a URP material see-through: alpha-blended (alpha from its colour), or additive for glows.</summary>
+        private static Material SeeThrough(Material mat, bool additive)
+        {
+            var dst = additive ? BlendMode.One : BlendMode.OneMinusSrcAlpha;
+            mat.SetFloat("_Surface", 1f);
+            mat.SetFloat("_Blend", additive ? 2f : 0f);
+            mat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+            mat.SetFloat("_DstBlend", (float)dst);
+            mat.SetFloat("_SrcBlendAlpha", (float)BlendMode.One);
+            mat.SetFloat("_DstBlendAlpha", (float)dst);
+            mat.SetFloat("_ZWrite", 0f);
             mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
             mat.SetOverrideTag("RenderType", "Transparent");
             mat.renderQueue = (int)RenderQueue.Transparent;
