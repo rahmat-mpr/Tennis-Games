@@ -45,8 +45,8 @@ namespace TennisArcade
         private bool _wasFast;
         private readonly PoseVelocity _motion = new();
 
-        /// <summary>Given the physics landing point, returns a point to steer toward, or null for no help.</summary>
-        public Func<Vector3, Vector3?> AssistPointProvider { get; set; }
+        /// <summary>Given the shot as hit (start, velocity, landing), returns a point to steer toward, or null for no help.</summary>
+        public Func<BallLaunch, Vector3?> AssistPointProvider { get; set; }
         public float AimAssist { get; set; }
         public bool LeftHanded { get; private set; }
         public bool IsHeld { get; private set; }
@@ -148,7 +148,7 @@ namespace TennisArcade
             if (velocity.z > 0f)
             {
                 velocity = HitResponse.EnsureMinSpeed(velocity, feel.minReturnSpeed);
-                Vector3? aim = AssistPointProvider?.Invoke(HitResponse.PredictLanding(start, velocity, gravity, r));
+                Vector3? aim = AssistPointProvider?.Invoke(new BallLaunch(start, velocity, HitResponse.PredictLanding(start, velocity, gravity, r)));
                 if (aim.HasValue) velocity = HitResponse.Assist(start, velocity, aim.Value, AimAssist, gravity);
             }
             velocity = Vector3.ClampMagnitude(velocity, feel.maxReturnSpeed);

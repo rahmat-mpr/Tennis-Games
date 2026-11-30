@@ -162,7 +162,7 @@ namespace TennisArcade
             if (wideMarker)
             {
                 wideMarker.position = new Vector3(strike.x, 0f, strike.z);
-                wideMarker.gameObject.SetActive(true);
+                wideMarker.gameObject.SetActive(GameOptions.StepHelp); // Settings can switch the lane off; the eyes and beep stay
             }
             if (feedback) feedback.WideWarning(strike);
         }

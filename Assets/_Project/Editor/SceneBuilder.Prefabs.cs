@@ -248,15 +248,16 @@ namespace TennisArcade.Editor
             Shape(face.Find("Ring"), Vector3.one * radius, null);
 
             // Shrinks to fit inside the white ring; dark lettering on the bright discs, white on the darker ones.
-            bool bright = 0.2126f * color.r + 0.7152f * color.g + 0.0722f * color.b > 0.6f;
+            bool bright = MenuTarget.IsBright(color);
             var text = face.Find("Label").GetComponent<TextMeshPro>();
             text.text = label;
+            float size = radius * (label.Length <= 1 ? 9f : label.Length <= 3 ? 6.5f : 4.4f); // a lone "+" or "ON" can be much bigger
             text.enableAutoSizing = false; // TMP keeps the base size only while auto-size is off
-            text.fontSize = radius * 4.4f;
+            text.fontSize = size;
             text.enableAutoSizing = true;
             text.fontSizeMin = radius;
-            text.fontSizeMax = radius * 4.4f;
-            text.color = bright ? new Color(0.06f, 0.08f, 0.2f) : Color.white;
+            text.fontSizeMax = size;
+            text.color = MenuTarget.LabelColorFor(color);
             text.rectTransform.sizeDelta = new Vector2(radius * 1.45f, radius * 1.2f);
             text.fontSharedMaterial = bright ? text.font.material : OutlineMat("Label Outline Navy", text.font, 0.25f, new Color32(10, 12, 30, 255));
             Set(go.GetComponent<MenuTarget>(), "color", color);

@@ -27,7 +27,7 @@ namespace TennisArcade
 
         private void LateUpdate()
         {
-            Vector3? wide = machine.WideStrike;
+            Vector3? wide = GameOptions.StepHelp ? machine.WideStrike : null; // the player can switch the help off in Settings
             if (wide.HasValue && !_wasWide) _wideCount++;
             _wasWide = wide.HasValue;
             if (!wide.HasValue)

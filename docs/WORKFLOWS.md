@@ -43,7 +43,7 @@ Things to know:
   Unity.exe -batchmode -projectPath . -runTests -testPlatform EditMode -testFilter TennisArcade -testResults C:\temp\editmode.xml
   ```
 
-  The first line of the XML says `result="Passed" total="18" ...`. Don't add `-quit` to a test run.
+  The first line of the XML says `result="Passed" total="19" ...`. Don't add `-quit` to a test run.
 
 The tests cover `Ballistics` (launch, bounce serve on all three courts), `HitResponse` (reflect, pace, assist), `ScoreKeeper` and `PoseVelocity`.
 
@@ -58,8 +58,8 @@ The capture tools in `Tests/PlayMode/PreviewCapture.cs` load the scene and let `
 
 | Variable | What it records |
 |---|---|
-| `TENNIS_STILLS_DIR` | About 20 JPG stills: hands open and holding things, the sweet spot, sponsor boards, the menu, the How to Play panel, a snap step (before, during the fade, after) and a wide serve's warning and marker |
-| `TENNIS_SESSION_DIR` | A full first-person session at 1080p, 30 fps, as JPG frames plus `audio.wav`: take the racket, throw a ball at COURT (clay), hit a ball into the level, play the 60 s round, see the results, go back to the menu |
+| `TENNIS_STILLS_DIR` | About 20 JPG stills: hands open and holding things, the sweet spot, sponsor boards, the menu, the How to Play and Settings panels (with a value change), a snap step (before, during the fade, after) and a wide serve's warning and marker |
+| `TENNIS_SESSION_DIR` | A full first-person session at 1080p, 30 fps, as JPG frames plus `audio.wav`: take the racket, open HOW TO PLAY and read it, open SETTINGS and read it, turn MUSIC down and up again, throw a ball at COURT (clay), hit a ball into the level, play the 60 s round, see the results, go back to the menu |
 | `TENNIS_SESSION_LEVEL` | Level for the session: `EASY`, `NORMAL` (default) or `HARD` |
 | `TENNIS_CAPTURE_DIR` | A shortened Normal round from cameras beside the court |
 
@@ -97,6 +97,7 @@ Run **Tools ▸ Tennis Arcade ▸ Build Windows (PC VR)**. The output goes to `B
 | Points, combo steps, golden orb | `Settings/Scoring Rules` | Next round |
 | String bounce, sweet spot, return speeds, hit rumble | `Settings/Racket Feel` | Next hit |
 | Bounce of each court | `Settings/Court Hard/Clay/Grass` | Next time the court is applied (COURT press or restart) |
+| Music and effects volume, stick sensitivity, step help (player settings) | In the game: **SETTINGS** in the menu. Saved in PlayerPrefs (`GameOptions`); defaults in `GameOptions.Load` | At once |
 | Bloom and colour grade | `SceneBuilder.BuildPostFx`, then rebuild. Edits to `Settings/Post FX` show at once but the next rebuild resets them. | After a rebuild |
 | BallBot (strike zone, telegraph time, pool, eye colours), the ball (radius, despawn delay, shadow), target movement, menu target cooldown | The prefab: `Prefabs/BallBot`, `Ball`, `Floor Target*`, `Orb`, `Golden Orb`, `Menu Target` | Immediately, and kept on rebuild |
 | Components built straight into the scene (`TargetManager` zones, `SnapStep`, `Pedestal`, `Grabber`, `StepCue`, `GameManager`, `Hud`, `Crowd`, ...) | The field's default in its script, or a `Set(...)` call in `SceneBuilder`, then rebuild | After a rebuild |

@@ -73,6 +73,7 @@ namespace TennisArcade.Capture
         private BallMachine _machine;
         private Transform _rig;
         private float _rigX;
+        private float _stepAt = -1f; // when the bot may next snap-step toward an announced wide serve; -1 = not noticed yet
 
         /// <summary>True while a menu action (take the racket, throw, serve) is still playing out.</summary>
         public bool Busy { get; private set; }
@@ -80,6 +81,9 @@ namespace TennisArcade.Capture
         public void GrabRacket() => StartCoroutine(Act(GrabRacketRoutine()));
         public void Throw(Transform target) => StartCoroutine(Act(ThrowRoutine(target)));
         public void Serve() => StartCoroutine(Act(ServeRoutine()));
+
+        /// <summary>Look over a panel spot by spot (offsets from <paramref name="panel"/>), the way a person reads it.</summary>
+        public void Read(Transform panel, Vector3[] spots, float secondsEach) => StartCoroutine(Act(ReadRoutine(panel, spots, secondsEach)));
 
         private void Start()
         {
@@ -103,9 +107,9 @@ namespace TennisArcade.Capture
             _rigX = _rig.position.x;
             _look = Quaternion.LookRotation(MenuFocus - HeadPosition);
             // Demo only: aim every shot at a live target so the preview shows targets popping.
-            Func<Vector3, Vector3?> fallback = Racket.AssistPointProvider;
-            Racket.AssistPointProvider = landing => (MenuAim && State == GameManager.State.Menu ? MenuAim.position : PickAimPoint(landing.y))
-                ?? fallback?.Invoke(landing);
+            Func<BallLaunch, Vector3?> fallback = Racket.AssistPointProvider;
+            Racket.AssistPointProvider = shot => (MenuAim && State == GameManager.State.Menu ? MenuAim.position : PickAimPoint(shot.Landing.y))
+                ?? fallback?.Invoke(shot);
         }
 
         /// <summary>The golden orb whenever it is up (a person goes for the ×2), otherwise a random floor disc.</summary>
@@ -141,12 +145,7 @@ namespace TennisArcade.Capture
         private void FixedUpdate()
         {
             FollowRig();
-            // A wide serve is announced: step over until it will arrive within reach, as a person would.
-            if (_snap && _machine && _machine.WideStrike is Vector3 wide && Mathf.Abs(wide.x - HeadPosition.x) > 0.9f && !_snap.Busy)
-            {
-                Debug.Log($"[Capture] snap step toward wide serve at x={wide.x:F2} (head x={HeadPosition.x:F2}) t={Time.time:F2}");
-                _snap.Step(wide.x > HeadPosition.x ? 1 : -1);
-            }
+            StepTowardWideServe(Time.fixedTime);
             Racket.AimAssist = AimAssist;
             float dt = Time.fixedDeltaTime;
             if (Racket.IsHeld && !Racket.LeftHanded) StepRacket(Time.fixedTime, dt);
@@ -156,6 +155,28 @@ namespace TennisArcade.Capture
                 _right.Step(HeadPosition, dt);
             }
             _left.Step(HeadPosition, dt);
+        }
+
+        /// <summary>
+        /// A wide serve is announced: like a person, finish the stroke first, notice the cue and look at the lane, then
+        /// step over until the ball will arrive within reach, settling for a moment after each step.
+        /// </summary>
+        private void StepTowardWideServe(float now)
+        {
+            if (!_snap || !_machine || _machine.WideStrike is not Vector3 wide)
+            {
+                _stepAt = -1f;
+                return;
+            }
+            if (_stepAt < 0f)
+            {
+                if (InSwing(now)) return; // still hitting the last ball
+                _stepAt = now + UnityEngine.Random.Range(0.45f, 0.75f); // reaction: see the orange eyes and the lane, decide
+            }
+            if (now < _stepAt || _snap.Busy || Mathf.Abs(wide.x - HeadPosition.x) <= 0.9f) return;
+            Debug.Log($"[Capture] snap step toward wide serve at x={wide.x:F2} (head x={HeadPosition.x:F2}) t={Time.time:F2}");
+            _snap.Step(wide.x > HeadPosition.x ? 1 : -1);
+            _stepAt = now + UnityEngine.Random.Range(0.3f, 0.45f); // land, look again, then maybe one more
         }
 
         // ---------------------------------------------------------------- racket hand
@@ -344,6 +365,15 @@ namespace TennisArcade.Capture
             yield return new WaitForSeconds(0.6f);
         }
 
+        private IEnumerator ReadRoutine(Transform panel, Vector3[] spots, float secondsEach)
+        {
+            foreach (Vector3 spot in spots)
+            {
+                _lookOverride = () => panel.position + spot;
+                yield return new WaitForSeconds(secondsEach);
+            }
+        }
+
         /// <summary>Move a hand's palm to <paramref name="goal"/> and wait until it is there.</summary>
         private static IEnumerator Reach(Hand hand, Func<Vector3> goal)
         {
@@ -388,6 +418,9 @@ namespace TennisArcade.Capture
             if (_lookOverride != null) return Vector3.Lerp(_lookOverride(), MenuFocus, 0.25f); // glance, not a full head turn
             if (State == GameManager.State.Menu) return MenuFocus;
             if (State == GameManager.State.Results) return ResultsFocus;
+            // A wide serve announced and no ball to watch yet: look down at the lane on that side while deciding.
+            if (_machine && _machine.WideStrike is Vector3 wide && !(_target && _target.CanBeHit))
+                return new Vector3(Mathf.Lerp(HeadPosition.x, wide.x, 0.6f), 0.4f, HeadPosition.z + 4f);
             if (_target && _target.CanBeHit)
             {
                 // Watch the ball in, but past 2.5 m keep the eyes on the bounce instead of turning to the contact point.

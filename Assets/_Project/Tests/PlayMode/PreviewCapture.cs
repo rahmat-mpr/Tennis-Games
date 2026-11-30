@@ -64,13 +64,19 @@ namespace TennisArcade.Capture
 
         /// <summary>
         /// TENNIS_SESSION_DIR: one full session through the player's eyes, as a person would play it. The pedestal rises;
-        /// take the racket, throw a ball at COURT (clay), toss one up and hit it into the level (TENNIS_SESSION_LEVEL, default NORMAL), play the whole 60-second
-        /// round, read the results, throw a ball at MENU, end back in the menu.
+        /// take the racket, open HOW TO PLAY and read it, go BACK, open SETTINGS and read it, turn MUSIC down and up again,
+        /// go BACK, throw a ball at COURT (clay), toss one up and hit it into the level (TENNIS_SESSION_LEVEL, default NORMAL),
+        /// play the whole 60-second round, read the results, throw a ball at MENU, end back in the menu.
         /// </summary>
-        [UnityTest]
+        // Where the eyes go when reading a panel, from its centre: How to Play's four cells, Settings' four rows and a value.
+        private static readonly Vector3[] HowToSpots = { new(-0.5f, 0.3f, 0f), new(1.1f, 0.3f, 0f), new(-0.5f, -0.4f, 0f), new(1.1f, -0.4f, 0f) };
+        private static readonly Vector3[] SettingsSpots =
+            { new(-0.4f, 0.44f, 0f), new(-0.4f, 0.02f, 0f), new(-0.4f, -0.4f, 0f), new(-0.4f, -0.82f, 0f), new(0.8f, 0.02f, 0f) };
+
+        [UnityTest, Timeout(900000)] // rendering every frame at 1080p runs slower than real time
         public IEnumerator CaptureFirstPersonSession()
         {
-            const float maxSeconds = 120f, menuOutro = 3f;
+            const float maxSeconds = 170f, menuOutro = 3f;
             string dir = Environment.GetEnvironmentVariable("TENNIS_SESSION_DIR");
             if (string.IsNullOrEmpty(dir)) Assert.Ignore("Set TENNIS_SESSION_DIR to record a first-person session.");
             int savedQuality = BeginSession();
@@ -78,9 +84,10 @@ namespace TennisArcade.Capture
             int levelIndex = Array.IndexOf(new[] { "EASY", "NORMAL", "HARD" }, level);
             Assert.IsTrue(levelIndex >= 0, $"TENNIS_SESSION_LEVEL must be EASY, NORMAL or HARD, not {level}");
             string best = $"highscore_Difficulty {level[0]}{level.Substring(1).ToLowerInvariant()}"; // GameManager.HighScoreKey
-            Dictionary<string, int> prefs = SavePrefs("court", best);
+            Dictionary<string, int> prefs = SavePrefs("court", best, "music_volume", "effects_volume", "stick_sensitivity", "step_help");
             PlayerPrefs.SetInt("court", 0); // start on hard, so the COURT throw shows the switch to clay
             PlayerPrefs.SetInt(best, 0);    // so the round can end on NEW BEST
+            foreach (string key in new[] { "music_volume", "effects_volume", "stick_sensitivity", "step_help" }) PlayerPrefs.DeleteKey(key); // defaults
             yield return LoadScene();
 
             DemoAutoPlayer player = SpawnPlayer();
@@ -88,13 +95,32 @@ namespace TennisArcade.Capture
             player.Game = game;
             player.MenuAim = Find($"Target {level}");
             Transform court = Find("Target Court"), menu = Find("Target MENU");
+            GameObject howToScreen = Find("How To Play").gameObject, settingsScreen = Find("Settings").gameObject;
+            Transform howToPanel = Find("How To Panel"), settingsPanel = Find("Settings Panel");
+            // The menu before the round, in order. Each step repeats until it has worked (a throw can miss).
+            bool readHowTo = false, readSettings = false, sawChange = false;
+            var menuPlan = new List<(Func<bool> done, Action act)>
+            {
+                (() => player.Racket.IsHeld, player.GrabRacket),
+                (() => howToScreen.activeInHierarchy, () => player.Throw(Find("Target HowTo"))),
+                (() => readHowTo, () => { readHowTo = true; player.Read(howToPanel, HowToSpots, 1.1f); }),
+                (() => !howToScreen.activeInHierarchy, () => player.Throw(Find("Target BACK"))),
+                (() => settingsScreen.activeInHierarchy, () => player.Throw(Find("Target Settings"))),
+                (() => readSettings, () => { readSettings = true; player.Read(settingsPanel, SettingsSpots, 0.9f); }),
+                (() => GameOptions.MusicLevel < GameOptions.VolumeSteps, () => player.Throw(Find("Target Music Down"))),
+                (() => sawChange, () => { sawChange = true; player.Read(settingsPanel, new[] { new Vector3(0.8f, 0.44f, 0f) }, 0.8f); }),
+                (() => GameOptions.MusicLevel == GameOptions.VolumeSteps, () => player.Throw(Find("Target Music Up"))),
+                (() => !settingsScreen.activeInHierarchy, () => player.Throw(Find("Target Settings Back"))),
+                (() => PlayerPrefs.GetInt("court", 0) != 0, () => player.Throw(court)),
+                (() => game.Current != GameManager.State.Menu, player.Serve),
+            };
             var recorder = new Recorder(dir, 1920, 1080);
             Camera eyes = MakeCamera("Capture Eyes", Vector3.zero, Vector3.forward, 62f, recorder.Target);
             eyes.transform.SetParent(player.Head, false);
             eyes.nearClipPlane = 0.05f; // the racket comes close to the face
             LogShots(player.Racket);
 
-            int step = 0; // 0 take racket, 1 throw at COURT, 2 serve into the level until the round starts, 3 round, 4 throw at MENU
+            int step = 2, planStep = 0; // 2 the menu plan (planStep is its next step), 3 round, 4 throw at MENU
             bool played = false;
             float resultsAt = -1f, backInMenuAt = -1f;
             for (int i = 0; i < Mathf.RoundToInt(maxSeconds * Fps); i++)
@@ -102,9 +128,13 @@ namespace TennisArcade.Capture
                 yield return null;
                 float t = (float)i / Fps;
                 bool ready = !player.Busy;
-                if (step == 0 && t > 1.5f) { player.GrabRacket(); step = 1; }
-                else if (step == 1 && ready && t > 3f) { player.Throw(court); step = 2; }
-                else if (step == 2 && ready && game.Current == GameManager.State.Menu) player.Serve(); // again if it missed
+                if (step == 2 && ready && t > 1.5f)
+                {
+                    // Steps go in order and stay done: going BACK from How to Play must not count as How to Play undone.
+                    while (planStep < menuPlan.Count && menuPlan[planStep].done()) planStep++;
+                    if (planStep >= menuPlan.Count || game.Current != GameManager.State.Menu) step = 3;
+                    else menuPlan[planStep].act();
+                }
                 if (step == 2 && game.Current != GameManager.State.Menu) step = 3;
                 played |= game.Current == GameManager.State.Playing;
                 if (resultsAt < 0f && menu.gameObject.activeInHierarchy) resultsAt = t;
@@ -116,8 +146,12 @@ namespace TennisArcade.Capture
                 if (backInMenuAt >= 0f && t > backInMenuAt + menuOutro) break;
             }
 
+            // The settings throws must have changed MUSIC (down, then up again) and nothing else.
+            bool settingsRestored = GameOptions.MusicLevel == GameOptions.VolumeSteps && GameOptions.EffectsLevel == GameOptions.VolumeSteps
+                && GameOptions.Sensitivity == 1 && GameOptions.StepHelp;
             recorder.Finish();
             EndSession(savedQuality, prefs);
+            Assert.IsTrue(settingsRestored, "a settings throw changed the wrong row");
             Assert.IsTrue(played, "the round never started");
             Assert.IsTrue(backInMenuAt >= 0f, "the session never got back to the menu");
         }
@@ -169,6 +203,21 @@ namespace TennisArcade.Capture
             Transform howTo = Find("How To Panel");
             Shot("2c_howto_panel", howTo.position + new Vector3(0f, 0f, -2.4f), howTo.position);
             gm.ShowHowTo(false);
+
+            // Settings: open it, look at it, change two values the way its targets would, then put them back.
+            gm.ShowSettings(true);
+            yield return null;
+            recorder.Still(eyes, "2d_settings_eyes");
+            Transform settingsPanel = Find("Settings Panel");
+            Shot("2e_settings_panel", settingsPanel.position + new Vector3(0f, 0f, -3.9f), settingsPanel.position);
+            var settings = UnityEngine.Object.FindAnyObjectByType<SettingsPanel>();
+            settings.ChangeMusic(-2);
+            settings.ToggleStepHelp();
+            yield return null;
+            Shot("2f_settings_changed", settingsPanel.position + new Vector3(0f, 0f, -3.9f), settingsPanel.position);
+            settings.ChangeMusic(2);
+            settings.ToggleStepHelp();
+            gm.ShowSettings(false);
             head.rotation = Quaternion.Euler(20f, 0f, 0f);
             yield return null;
 

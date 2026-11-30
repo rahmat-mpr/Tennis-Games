@@ -6,6 +6,7 @@ using UnityEditor.Build.Reporting;
 using UnityEditor.Events;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Events;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 
@@ -56,6 +57,7 @@ namespace TennisArcade.Editor
             (GameObject menu, MenuTarget courtTarget) = BuildMenu(game, feedback, difficulties);
             GameObject results = BuildResults(game, feedback);
             Set(game, "howToRoot", BuildHowTo(game, feedback));
+            Set(game, "settingsRoot", BuildSettings(game, feedback));
 
             Set(game, "surfaces", CreateSurfaces());
             Set(game, "courtRenderer", courtRenderer);
@@ -557,6 +559,9 @@ namespace TennisArcade.Editor
             MenuTarget howTo = MenuTargetAt("HowTo", menu.transform, new Vector3(-2.7f, 0.8f, MenuTargetDistance), 0.38f, "HOW TO\nPLAY",
                 new Color(0.3f, 0.85f, 1f), feedback);
             UnityEventTools.AddBoolPersistentListener(howTo.onHit, game.ShowHowTo, true);
+            MenuTarget settings = MenuTargetAt("Settings", menu.transform, new Vector3(-2.7f, 1.75f, MenuTargetDistance), 0.38f, "SETTINGS",
+                new Color(0.72f, 0.6f, 1f), feedback);
+            UnityEventTools.AddBoolPersistentListener(settings.onHit, game.ShowSettings, true);
             return (menu, court);
         }
 
@@ -630,6 +635,67 @@ namespace TennisArcade.Editor
 
             MenuTarget back = MenuTargetAt("BACK", root.transform, new Vector3(2.05f, 1.25f, z), 0.32f, "BACK", new Color(0.3f, 0.6f, 1f), feedback);
             UnityEventTools.AddBoolPersistentListener(back.onHit, game.ShowHowTo, false);
+            root.SetActive(false);
+            return root;
+        }
+
+        /// <summary>
+        /// Settings: a panel in the menu targets' place with one row per option. A ball thrown or hit at a row's − or +
+        /// target changes it (STEP HELP has one ON/OFF target). BACK, beside it, closes it. See <see cref="SettingsPanel"/>.
+        /// </summary>
+        private static GameObject BuildSettings(GameManager game, FeedbackHub feedback)
+        {
+            var root = new GameObject("Settings");
+            root.transform.position = new Vector3(0f, 0f, PlayerZ);
+            const float z = 3.2f, panelY = 2f;
+            Transform panel = Framed("Settings Panel", root.transform, new Vector3(0f, panelY, z), new Vector3(3.3f, 2.5f, 0.04f), 0.16f,
+                Mat("Results Panel", new Color(0.04f, 0.06f, 0.14f)), Mat("Board Rim Cyan", new Color(0.2f, 0.85f, 1f) * 1.4f, unlit: true),
+                0.05f, castShadows: false).transform;
+            var gold = new Color(1f, 0.85f, 0.25f);
+            var ink = new Color(0.85f, 0.93f, 1f);
+            Text("Title", panel, new Vector3(0f, 1.0f, -0.04f), "SETTINGS", 2.2f, gold, 2.6f, 0.3f);
+            Text("Subtitle", panel, new Vector3(0f, 0.8f, -0.04f), "Throw or hit a ball at – or + to change a setting", 0.75f, ink, 3f, 0.15f);
+
+            var settings = root.AddComponent<SettingsPanel>();
+            (string title, string help)[] rows =
+            {
+                ("MUSIC", "Music volume"),
+                ("EFFECTS", "Hits, crowd and every other sound"),
+                ("STICK SENSITIVITY", "How far to push the stick for a snap step"),
+                ("STEP HELP", "Lane, arrows and hint before a wide serve"),
+            };
+            var stepper = new Color(0.3f, 0.85f, 1f);
+            const float minusX = 0.25f, valueX = 0.8f, plusX = 1.35f, targetRadius = 0.17f;
+            for (int i = 0; i < rows.Length; i++)
+            {
+                float y = 0.44f - 0.42f * i; // row centre in panel space; the last row keeps clear of the bottom rim
+                TextMeshPro title = Text($"{rows[i].title} Title", panel, new Vector3(-0.75f, y + 0.07f, -0.04f), rows[i].title, 1.1f, gold, 1.5f, 0.15f);
+                title.alignment = TextAlignmentOptions.Left;
+                TextMeshPro help = Text($"{rows[i].title} Help", panel, new Vector3(-0.75f, y - 0.1f, -0.04f), rows[i].help, 0.6f, ink, 1.5f, 0.12f);
+                help.alignment = TextAlignmentOptions.Left;
+
+                var at = new Vector3(0f, panelY + y, z - 0.05f);
+                string name = rows[i].title.Split(' ')[0];
+                name = name[0] + name.Substring(1).ToLowerInvariant(); // "Music", "Effects", "Stick", "Step"
+                if (i == 3)
+                {
+                    MenuTarget toggle = MenuTargetAt("Step Help", root.transform, at + new Vector3(valueX, 0f, 0f), targetRadius + 0.02f, "ON",
+                        new Color(0.4f, 0.95f, 0.45f), feedback);
+                    UnityEventTools.AddPersistentListener(toggle.onHit, settings.ToggleStepHelp);
+                    Set(settings, "stepHelpToggle", toggle);
+                    continue;
+                }
+                MenuTarget minus = MenuTargetAt($"{name} Down", root.transform, at + new Vector3(minusX, 0f, 0f), targetRadius, "–", stepper, feedback);
+                MenuTarget plus = MenuTargetAt($"{name} Up", root.transform, at + new Vector3(plusX, 0f, 0f), targetRadius, "+", stepper, feedback);
+                TextMeshPro value = Text($"{rows[i].title} Value", panel, new Vector3(valueX, y, -0.04f), "", 1.2f, Color.white, 0.75f, 0.2f);
+                UnityAction<int> change = i == 0 ? settings.ChangeMusic : i == 1 ? settings.ChangeEffects : settings.ChangeSensitivity;
+                UnityEventTools.AddIntPersistentListener(minus.onHit, change, -1);
+                UnityEventTools.AddIntPersistentListener(plus.onHit, change, 1);
+                Set(settings, i == 0 ? "musicValue" : i == 1 ? "effectsValue" : "sensitivityValue", value);
+            }
+
+            MenuTarget back = MenuTargetAt("Settings Back", root.transform, new Vector3(2.05f, 1.25f, z), 0.32f, "BACK", new Color(0.3f, 0.6f, 1f), feedback);
+            UnityEventTools.AddBoolPersistentListener(back.onHit, game.ShowSettings, false);
             root.SetActive(false);
             return root;
         }

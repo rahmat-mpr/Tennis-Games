@@ -1,5 +1,6 @@
 using System.Collections;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.XR;
 
 namespace TennisArcade
@@ -20,7 +21,7 @@ namespace TennisArcade
         [SerializeField] private float limit = 3f;       // furthest from the stand, each way
         [SerializeField] private float fadeTime = 0.08f; // each way: fade out, hop, fade in
 
-        private const float Press = 0.75f, Rearm = 0.3f; // stick hysteresis: one hop per flick
+        private const float Rearm = 0.3f; // stick hysteresis: one hop per flick (the press threshold is GameOptions.StickPress)
 
         private Material _fadeMat;
         private float _offset;
@@ -35,6 +36,7 @@ namespace TennisArcade
         private void Awake()
         {
             _fadeMat = fade.material;
+            _fadeMat.renderQueue = (int)RenderQueue.Overlay; // over the hands and particles, whatever the asset was saved with
             fade.enabled = false;
         }
 
@@ -48,7 +50,7 @@ namespace TennisArcade
             }
             float x = StickX();
             if (Mathf.Abs(x) < Rearm) _armed = true;
-            else if (_armed && Mathf.Abs(x) > Press)
+            else if (_armed && Mathf.Abs(x) > GameOptions.StickPress)
             {
                 _armed = false;
                 Step(x > 0f ? 1 : -1);

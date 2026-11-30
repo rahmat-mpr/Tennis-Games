@@ -62,13 +62,13 @@ namespace TennisArcade
         {
             intensity = Mathf.Clamp01(intensity);
             _reactions.pitch = Random.Range(0.95f, 1.05f);
-            _reactions.PlayOneShot(clip, reactionVolume * Mathf.Lerp(0.4f, 1f, intensity));
+            _reactions.PlayOneShot(clip, reactionVolume * Mathf.Lerp(0.4f, 1f, intensity) * GameOptions.EffectsVolume);
             _excitement = Mathf.Max(_excitement, excitement);
         }
 
         private void Update()
         {
-            _murmur.volume = Mathf.MoveTowards(_murmur.volume, _murmurTarget, 0.3f * Time.deltaTime);
+            _murmur.volume = Mathf.MoveTowards(_murmur.volume, _murmurTarget * GameOptions.EffectsVolume, 0.3f * Time.deltaTime);
             _excitement = Mathf.MoveTowards(_excitement, 0f, excitementDecay * Time.deltaTime);
 
             float t = Time.time;

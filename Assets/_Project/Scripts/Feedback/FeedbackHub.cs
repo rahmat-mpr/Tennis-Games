@@ -211,7 +211,7 @@ namespace TennisArcade
             _nextSource = (_nextSource + 1) % _sources.Length;
             source.transform.position = p;
             source.pitch = pitch;
-            source.PlayOneShot(clip, volume);
+            source.PlayOneShot(clip, volume * GameOptions.EffectsVolume);
         }
 
         private static void Emit(ParticleSystem system, Vector3 p, Color color, int count)

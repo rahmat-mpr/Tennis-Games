@@ -29,8 +29,8 @@ namespace TennisArcade
         /// <summary>Grab state; the capture bot replaces it. Defaults to the controller's grip or trigger, whichever the player reaches for.</summary>
         public Func<bool> Gripping;
 
-        /// <summary>Given a throw's landing point, a point to steer toward, or null for no help.</summary>
-        public Func<Vector3, Vector3?> AssistPointProvider { get; set; }
+        /// <summary>Given a throw (start, velocity, landing), a point to steer toward, or null for no help.</summary>
+        public Func<BallLaunch, Vector3?> AssistPointProvider { get; set; }
 
         public bool IsLeft => left;
         public Transform Palm => palm;
@@ -116,7 +116,7 @@ namespace TennisArcade
             float gravity = -Physics.gravity.y;
             if (new Vector2(velocity.x, velocity.z).magnitude > assistMinSpeed)
             {
-                Vector3? aim = AssistPointProvider?.Invoke(HitResponse.PredictLanding(start, velocity, gravity, Held.Radius));
+                Vector3? aim = AssistPointProvider?.Invoke(new BallLaunch(start, velocity, HitResponse.PredictLanding(start, velocity, gravity, Held.Radius)));
                 if (aim.HasValue) velocity = HitResponse.Assist(start, velocity, aim.Value, throwAssist, gravity);
             }
             Held.Throw(velocity);

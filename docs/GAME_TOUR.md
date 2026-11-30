@@ -14,6 +14,7 @@ What the player sees, from the menu to the results, with in-game screenshots. Nu
 6. **The racket on the pedestal:** grip or trigger near its handle takes it, and it then stays in that hand (`Grabber`, `Racket.TakeInHand`).
 7. **A menu ball on the pedestal:** take it and throw it at a target, or hit it off the stand with the racket. A new one appears when it leaves (`Pedestal`, `TennisBall` in the `Held` and `Free` phases).
 8. **Hologram hands:** follow the grip and trigger, and close round whatever they hold (`HandVisual`, `Shaders/HologramHand.shader`).
+9. **SETTINGS:** opens the settings panel: volumes, stick sensitivity and the step help (`GameManager.ShowSettings(true)`).
 
 **Try it:** take the racket with one hand, the ball with the other, then throw the ball at NORMAL. Or let go of nothing and hit the ball on the stand into a target with the racket.
 
@@ -36,7 +37,25 @@ The panel takes the menu targets' place. It has one cell per control:
 
 The pictures are XRI's generic controller model with the relevant part lit orange. A BACK target beside the panel closes it. It is built by `SceneBuilder.BuildHowTo`.
 
-## 4. Countdown
+## 4. Settings
+
+![The settings panel, which replaces the menu targets until BACK is hit.](images/tour_03b_settings.jpg)
+
+1. **MUSIC:** music volume, 0 to 100 % in 20 % steps (`GameOptions.MusicLevel`, read by `MusicDirector`).
+2. **EFFECTS:** every other sound: hits, bounces, the crowd, the menu (`GameOptions.EffectsLevel`, read by `FeedbackHub` and `Crowd`).
+3. **STICK SENSITIVITY:** how far the thumbstick must be pushed for a snap step: LOW, MEDIUM or HIGH (`GameOptions.Sensitivity`, read by `SnapStep`).
+4. **STEP HELP:** the lane, arrows and hint before a wide serve (sections 9 and 10). BallBot's orange eyes and the beep stay either way (`GameOptions.StepHelp`, read by `StepCue` and `BallMachine`).
+5. **– target:** a ball thrown or hit into it lowers that row (`SettingsPanel.ChangeMusic(-1)` and so on).
+6. **The current value**, updated the moment it changes.
+7. **+ target:** raises that row.
+8. **ON/OFF toggle:** green when on, grey when off (`SettingsPanel.ToggleStepHelp`, `MenuTarget.SetColor`).
+9. **BACK:** closes the panel (`GameManager.ShowSettings(false)`).
+
+The values are saved, so they are still there next time (PlayerPrefs). The menu aim assist follows the ball's whole path, so a throw at one row does not slide to the row above or below it.
+
+**Try it:** throw a ball at MUSIC –: the value drops to 80 % and the music gets quieter.
+
+## 5. Countdown
 
 ![The countdown on clay: "GO!" on the message line, the score at 0 and the clock at 1:00.](images/tour_04_countdown.jpg)
 
@@ -49,7 +68,7 @@ After a level is chosen:
 
 The snap step is already active (`GameManager.CountdownThenPlay`).
 
-## 5. A round
+## 6. A round
 
 ![A round in progress on clay, in the middle of a combo with golden ×2 active.](images/tour_05_round.jpg)
 
@@ -64,7 +83,7 @@ The snap step is already active (`GameManager.CountdownThenPlay`).
 9. **The ball and its blob shadow:** the shadow on the ground helps judge depth. A trail follows the ball and turns orange in a combo and gold during ×2 (`TennisBall`).
 10. **Sponsor boards and crowd:** made-up brands. The crowd cheers, applauds and groans with the play (`Crowd`, `SponsorArt`).
 
-## 6. Hitting the ball
+## 7. Hitting the ball
 
 ![A sweet-spot return: the "SWEET!" popup, sparks and the racket's swing trail.](images/tour_06_hit.jpg)
 
@@ -76,13 +95,13 @@ A swing faster than 2.5 m/s draws a trail from the racket head, and one faster t
 
 Code: `Racket` (swept hit test), `HitResponse`, `FeedbackHub.Hit`, `Settings/Racket Feel`.
 
-## 7. The sweet spot
+## 8. The sweet spot
 
 ![The faint yellow disc in the middle of the strings marks the sweet spot.](images/tour_07_sweet_spot.jpg)
 
 The see-through disc marks the middle of the strings. Hits within 6.5 cm of the centre count as sweet (`Racket Feel.sweetSpotRadius`), which is a little wider than the disc drawn.
 
-## 8. A wide serve is coming
+## 9. A wide serve is coming
 
 ![The warning for a wide serve: orange eyes, the hint, arrows and the orange lane.](images/tour_08_wide_warning.jpg)
 
@@ -92,9 +111,9 @@ The see-through disc marks the middle of the strings. Hits within 6.5 cm of the 
 4. **The orange lane:** runs from the landing spot toward the net, so the warning sits where you are looking (`BallMachine.wideMarker`).
 5. **Big screen:** a few seconds into a round.
 
-**What to do:** flick the thumbstick toward the arrows. Each flick hops 1 m behind a short fade (`SnapStep`).
+**What to do:** flick the thumbstick toward the arrows. Each flick hops 1 m behind a short fade (`SnapStep`). Players who no longer need the lane and arrows can switch them off in SETTINGS (STEP HELP).
 
-## 9. The same wide serve, seen from the side
+## 10. The same wide serve, seen from the side
 
 ![A camera beside the player: the marker disc where the ball will arrive, the lane, the arrows and the hint.](images/tour_09_wide_marker.jpg)
 
@@ -106,7 +125,7 @@ The see-through disc marks the middle of the strings. Hits within 6.5 cm of the 
 
 This is why the lane exists: the disc itself is outside the headset's view while the player watches BallBot.
 
-## 10. Results
+## 11. Results
 
 ![The results card after a Hard round on clay, with RETRY and MENU below it.](images/tour_10_results.jpg)
 

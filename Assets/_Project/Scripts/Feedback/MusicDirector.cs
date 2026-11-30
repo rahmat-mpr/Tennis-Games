@@ -62,7 +62,7 @@ namespace TennisArcade
         {
             float duck = Time.time < _duckUntil ? duckLevel : 1f;
             for (int i = 0; i < _stems.Length; i++)
-                _stems[i].volume = Mathf.MoveTowards(_stems[i].volume, _mix[i] * masterVolume * duck, fadeSpeed * Time.deltaTime);
+                _stems[i].volume = Mathf.MoveTowards(_stems[i].volume, _mix[i] * masterVolume * duck * GameOptions.MusicVolume, fadeSpeed * Time.deltaTime);
         }
     }
 }

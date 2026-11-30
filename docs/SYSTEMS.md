@@ -41,10 +41,10 @@ A light assist bends a shot toward a sensible landing point while keeping its pa
 | Situation | Aim point | Strength |
 |---|---|---|
 | A hit during a round | The nearest live floor disc within 2.5 m of the natural landing point (`TargetManager.GetAssistPoint`). Otherwise the landing point is pulled inside the singles lines (0.6 m in, z between 3 m and 9.9 m). A shot heading into the net is lifted into the court. | Difficulty `aimAssist`: Easy 0.6, Normal 0.35, Hard 0.15 |
-| A hit in the menu | The live menu target closest in direction to the shot, within 22° (`MenuTarget.AssistPoint`) | `GameManager.menuAimAssist` 0.7 |
+| A hit in the menu | The live menu target the ball is heading for (`MenuTarget.AssistPoint`). For each target within 22° of the shot's direction, it finds where the ball will be once it has travelled that far and measures the miss as an angle. Height counts, so the Settings rows stacked in a column are told apart. | `GameManager.menuAimAssist` 0.7 |
 | A throw in the menu | The same menu target rule, only for throws faster than 3 m/s horizontally | `Grabber.throwAssist` 0.6 |
 
-`GameManager.Start` sets the `AssistPointProvider` delegates on the racket and both grabbers. The delegate asks whether we are in a menu and picks the right rule.
+`GameManager.Start` sets the `AssistPointProvider` delegates on the racket and both grabbers. They receive a `BallLaunch` (start, velocity and landing point), ask whether we are in a menu and pick the right rule.
 
 ## 3. Serves (BallBot)
 
@@ -102,12 +102,13 @@ When BallBot announces a wide serve:
 - `FeedbackHub.WideWarning` plays a low beep **from the spot**, so the player hears the side.
 - The `Wide Serve Marker` appears: a pulsing orange disc on the spot, and a 6 m lane from it toward the net. The disc alone sits outside the headset's view while the player watches BallBot, so the lane brings the cue into view.
 - `StepCue` places chevrons on the floor 3 m in front of the player. There is one chevron per snap step still needed, `ceil((|dx| - 0.9) / 1)`, and they drift toward the lane. For the first 3 wide serves of a session, a hint also appears: "FLICK THE STICK RIGHT TO STEP >>", or the left-hand version.
+- With **STEP HELP** off in Settings, the marker, lane, chevrons and hint stay hidden. BallBot's orange eyes and the beep still warn of a wide serve.
 
 **Snap step** (`SnapStep`, on the XR Origin):
 
 | Rule | Value |
 |---|---|
-| Input | Either thumbstick's x. A press past 0.75 triggers one step. The stick must return under 0.3 before the next one. |
+| Input | Either thumbstick's x. A press past the sensitivity threshold triggers one step: 0.9 on LOW, 0.75 on MEDIUM (default), 0.55 on HIGH (Settings, `GameOptions.StickPress`). The stick must return under 0.3 before the next one. |
 | Step | 1 m along x, up to ±3 m from the stand |
 | Transition | Black fade, 0.08 s out, hop, 0.08 s in. There is no smooth motion, so nothing for the inner ear to disagree with. |
 | When | Countdown and Playing only. Outside a round the rig hops back to the stand, so the pedestal and results are in front again. |
@@ -172,7 +173,7 @@ A hit target hides and comes back 0.6 s later somewhere new. The golden orb is t
 
 ## 8. Menu, pedestal and grabbing
 
-**Files:** `Pedestal.cs`, `Grabber.cs`, `MenuTarget.cs`, `GameManager.ShowHowTo`.
+**Files:** `Pedestal.cs`, `Grabber.cs`, `MenuTarget.cs`, `SettingsPanel.cs`, `GameManager.ShowHowTo`, `GameManager.ShowSettings`.
 
 The menu is played with balls, not with a laser pointer.
 
@@ -191,6 +192,7 @@ The menu is played with balls, not with a laser pointer.
   - It then ignores balls for 0.8 s.
   - The targets float 4 m from the player.
 - **How to Play:** HOW TO PLAY calls `ShowHowTo(true)`, which hides `Menu` and shows the panel (four cells: grip/trigger, swing, thumbstick, B/Y). BACK calls `ShowHowTo(false)`. Starting a round or `GoToMenu` also closes it.
+- **Settings:** SETTINGS calls `ShowSettings(true)` and shows the settings panel in the same place. See section 15.
 - **B or Y** (`XRInput.AnySecondaryButton`) goes back to the menu from any state. In the editor and development builds, the keyboard also works: R goes back, and 1/2/3 start a level from the menu.
 
 ## 9. Hands
@@ -237,6 +239,7 @@ The hologram shader draws:
 **Levels:**
 - The master gain is `AudioListener.volume = 0.6` (−4.4 dB). The music stems' master is 0.35, and ducking takes it to 45 %.
 - A captured round measured about −19 LUFS integrated with −1.8 dBFS peak.
+- The player's settings scale on top of this: MUSIC scales the stems, and EFFECTS scales every `FeedbackHub` voice and the crowd (`GameOptions`, 0-100 %).
 
 ## 11. HUD
 
@@ -270,3 +273,19 @@ Pressing **COURT** in the menu cycles Hard → Clay → Grass (`GameManager.Cycl
 - `FrameTimeLog` writes CPU and GPU frame time (average and p95) to the log every 900 frames (10 s at 90 Hz). It needs Frame Timing Stats, which **Build Windows** turns on. Check `Player.log` after a headset session.
 - The stadium's static parts are merged into one mesh per material at build time (`SceneBuilder.Stadium.CombineStatic`). Only the crowd stays separate.
 - Balls, audio voices, popups and flashes are pooled. Tints and eye colours use `MaterialPropertyBlock`, so those don't create materials at runtime.
+
+## 15. Settings
+
+**Files:** `GameOptions.cs`, `SettingsPanel.cs`, `SceneBuilder.BuildSettings`.
+
+SETTINGS in the menu opens a panel in the menu targets' place. A row is changed by throwing or hitting a ball at its – or + target, like any menu target. The menu aim assist judges the ball's whole path (section 2), so a throw goes to the row it was aimed at.
+
+| Row | Values | Default | What it changes |
+|---|---|---|---|
+| MUSIC | 0-100 % in 20 % steps | 100 % | `MusicDirector` stem volume |
+| EFFECTS | 0-100 % in 20 % steps | 100 % | Every `FeedbackHub` sound, the crowd murmur and reactions |
+| STICK SENSITIVITY | LOW, MEDIUM, HIGH | MEDIUM | How far the stick must be pushed for a snap step: 0.9, 0.75 or 0.55 |
+| STEP HELP | ON, OFF | ON | The wide-serve marker, lane, chevrons and hint. The toggle turns grey when off. |
+
+- `GameOptions` keeps the values in static fields, saves them to PlayerPrefs on every change (see [Architecture § Saved data](ARCHITECTURE.md#saved-data-playerprefs)) and raises `Changed`.
+- Systems read the values when they need them, so a change applies at once. The defaults reproduce the game as it was before the settings existed.

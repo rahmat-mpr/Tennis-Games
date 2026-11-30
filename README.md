@@ -20,6 +20,7 @@ I shortlisted five ideas: target practice, brick wall, AI rally, tennis defense 
 | Start a round | Throw a ball at **EASY**, **NORMAL** or **HARD**, or toss it up and hit it there with the racket. You can also hit the ball straight off the stand |
 | Change the court | Throw or hit a ball at **COURT** |
 | See the controls | Throw or hit a ball at **HOW TO PLAY**: a panel shows each control on a controller picture with what it does. **BACK** closes it |
+| Change settings | Throw or hit a ball at **SETTINGS**: music and effects volume, stick sensitivity for the snap step, and the step help before wide serves. Hit **–** or **+** on a row to change it. **BACK** closes it |
 | Hit the ball | Swing at it. Swing speed, racket angle and where the ball meets the strings all change the shot |
 | Step sideways | During a round, flick either **thumbstick** left or right. A short fade, and you are 1 m over along the baseline, up to 3 m each way. When the round ends you go back to the middle |
 | Restart or go to the menu | **B / Y** on either controller at any time |
@@ -88,6 +89,7 @@ Stand on the yellow marker. Every ball bounces once on your side, and most arriv
   - The release velocity is the palm's average speed over the last ~0.1 s.
   - Menu balls never score. A loose one disappears after 5 s.
   - **How to Play** takes the menu targets' place: one cell per control, each with the XRI sample's generic controller (that control lit orange) or the racket, and a short line on what it does.
+  - **Settings** works the same way. Each row (music volume, effects volume, stick sensitivity, step help) has a – and a + target, and step help has an ON/OFF target that turns grey when off. The values are saved between sessions (`GameOptions`).
 - **Hands** (`HandVisual`, `Shaders/HologramHand.shader`): see-through blue hologram hands built on the XR Hands sample hand mesh, posed from the controller with no hand tracking.
   - Fingers follow the grip, and the index follows the trigger. They close into a fist round the racket handle and cup a held ball.
   - The rig uses the OpenXR joint convention, so every finger joint bends about its local X axis.

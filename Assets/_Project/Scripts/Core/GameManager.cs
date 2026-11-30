@@ -21,6 +21,7 @@ namespace TennisArcade
         [SerializeField] private GameObject menuRoot;
         [SerializeField] private GameObject resultsRoot;
         [SerializeField] private GameObject howToRoot;
+        [SerializeField] private GameObject settingsRoot;
         [SerializeField] private Pedestal pedestal;
         [SerializeField] private Grabber[] hands;
         [SerializeField, Range(0f, 1f)] private float menuAimAssist = 0.7f;
@@ -80,7 +81,7 @@ namespace TennisArcade
         {
             AudioListener.volume = masterVolume;
             racket.AssistPointProvider = AssistPoint;
-            foreach (Grabber hand in hands) hand.AssistPointProvider = landing => InMenus ? MenuTarget.AssistPoint(hand.Palm.position, landing) : null;
+            foreach (Grabber hand in hands) hand.AssistPointProvider = shot => InMenus ? MenuTarget.AssistPoint(shot) : null;
             ApplySurface(PlayerPrefs.GetInt("court", 0));
             GoToMenu();
         }
@@ -88,8 +89,8 @@ namespace TennisArcade
         private bool InMenus => Current is State.Menu or State.Results;
 
         /// <summary>Racket aim assist: toward the menu targets on a menu screen, toward the court targets in a round.</summary>
-        private Vector3? AssistPoint(Vector3 landing) =>
-            InMenus ? MenuTarget.AssistPoint(racket.HeadPosition, landing) : targets.GetAssistPoint(landing);
+        private Vector3? AssistPoint(BallLaunch shot) =>
+            InMenus ? MenuTarget.AssistPoint(shot) : targets.GetAssistPoint(shot.Landing);
 
         public void CycleCourt() => ApplySurface(_surfaceIndex + 1);
 
@@ -129,10 +130,17 @@ namespace TennisArcade
         public void Retry() => StartGame(_difficultyIndex);
 
         /// <summary>The How to Play panel takes the menu targets' place; its BACK target brings them back.</summary>
-        public void ShowHowTo(bool open)
+        public void ShowHowTo(bool open) => ShowScreen(open ? howToRoot : menuRoot);
+
+        /// <summary>The Settings panel takes the menu targets' place; its BACK target brings them back.</summary>
+        public void ShowSettings(bool open) => ShowScreen(open ? settingsRoot : menuRoot);
+
+        /// <summary>Shows one of the menu screens (or none during a round) and hides the others.</summary>
+        private void ShowScreen(GameObject screen)
         {
-            menuRoot.SetActive(!open);
-            howToRoot.SetActive(open);
+            menuRoot.SetActive(screen == menuRoot);
+            howToRoot.SetActive(screen == howToRoot);
+            settingsRoot.SetActive(screen == settingsRoot);
         }
 
         public void GoToMenu()
@@ -158,8 +166,7 @@ namespace TennisArcade
         private IEnumerator CountdownThenPlay()
         {
             Current = State.Countdown;
-            menuRoot.SetActive(false);
-            howToRoot.SetActive(false);
+            ShowScreen(null);
             resultsRoot.SetActive(false);
             hud.ShowResults("");
             hud.ShowStars(false);

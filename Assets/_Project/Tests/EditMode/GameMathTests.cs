@@ -156,5 +156,35 @@ namespace TennisArcade.Tests
             Vector3 v = motion.PointVelocity(new Vector3(0f, 0f, 0.5f));
             Assert.That(v.x, Is.EqualTo(0.5f * 100f * Mathf.Deg2Rad).Within(0.01f));
         }
+
+        [Test]
+        public void GameOptions_ListenersSeeTheNewValueAndLevelsClamp()
+        {
+            bool help = GameOptions.StepHelp;
+            int music = GameOptions.MusicLevel;
+            bool seenHelp = help;
+            int seenMusic = -1;
+            void OnChanged()
+            {
+                seenHelp = GameOptions.StepHelp;
+                seenMusic = GameOptions.MusicLevel;
+            }
+            GameOptions.Changed += OnChanged;
+            try
+            {
+                GameOptions.StepHelp = !help;
+                Assert.That(seenHelp, Is.EqualTo(!help), "a listener must read the new value");
+                GameOptions.MusicLevel = 0;
+                Assert.That(seenMusic, Is.EqualTo(0));
+                GameOptions.MusicLevel = 99;
+                Assert.That(GameOptions.MusicLevel, Is.EqualTo(GameOptions.VolumeSteps));
+            }
+            finally
+            {
+                GameOptions.Changed -= OnChanged;
+                GameOptions.StepHelp = help;
+                GameOptions.MusicLevel = music;
+            }
+        }
     }
 }

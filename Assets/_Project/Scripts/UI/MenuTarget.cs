@@ -26,6 +26,8 @@ namespace TennisArcade
 
         public UnityEvent onHit = new();
 
+        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        private MaterialPropertyBlock _block;
         private Vector3 _faceScale;
         private float _readyAt;
         private float _punch;
@@ -34,6 +36,29 @@ namespace TennisArcade
         public void SetLabel(string text)
         {
             if (label) label.text = text;
+        }
+
+        /// <summary>True when dark lettering reads better than white on this fill colour.</summary>
+        public static bool IsBright(Color c) => 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b > 0.6f;
+
+        /// <summary>Lettering colour for a face of this fill colour.</summary>
+        public static Color LabelColorFor(Color fill) => IsBright(fill) ? new Color(0.06f, 0.08f, 0.2f) : Color.white;
+
+        /// <summary>Recolours the face at runtime (the rim glows brighter, as built), e.g. a toggle that is switched off.</summary>
+        public void SetColor(Color c)
+        {
+            color = c;
+            _block ??= new MaterialPropertyBlock();
+            Tint(face.Find("Fill"), c);
+            Tint(face.Find("Rim"), c * 1.8f);
+            if (label) label.color = LabelColorFor(c);
+        }
+
+        private void Tint(Transform part, Color c)
+        {
+            if (!part || !part.TryGetComponent(out Renderer renderer)) return;
+            _block.SetColor(BaseColorId, c);
+            renderer.SetPropertyBlock(_block);
         }
 
         private void Awake()
@@ -70,23 +95,29 @@ namespace TennisArcade
         }
 
         /// <summary>
-        /// Aim assist: the live target whose direction from <paramref name="from"/> is closest to the shot's natural
-        /// landing direction, within <paramref name="maxDegrees"/>; null when the shot is not heading at any.
+        /// Aim assist: the live target the ball is heading for, or null when it is heading at none. For each target it
+        /// finds where the ball will be once it has travelled that far and measures the miss as an angle from the start,
+        /// so height counts too: targets stacked in a column (the Settings rows) are told apart. Only targets within
+        /// <paramref name="maxDegrees"/> of the shot's direction, sideways and overall, can be picked.
         /// </summary>
-        public static Vector3? AssistPoint(Vector3 from, Vector3 landing, float maxDegrees = 22f)
+        public static Vector3? AssistPoint(BallLaunch shot, float maxDegrees = 22f)
         {
-            Vector3 shot = landing - from;
-            shot.y = 0f;
+            var flatVelocity = new Vector3(shot.Velocity.x, 0f, shot.Velocity.z);
+            float speed = flatVelocity.magnitude;
+            if (speed < 0.5f) return null;
+            float gravity = -Physics.gravity.y;
             MenuTarget best = null;
-            float bestAngle = maxDegrees;
+            float bestMiss = maxDegrees;
             foreach (MenuTarget target in Live)
             {
-                Vector3 to = target.transform.position - from;
-                to.y = 0f;
-                float angle = Vector3.Angle(shot, to);
-                if (angle < bestAngle)
+                Vector3 to = target.transform.position - shot.Start;
+                var flatTo = new Vector3(to.x, 0f, to.z);
+                if (Vector3.Angle(flatVelocity, flatTo) > maxDegrees) continue;
+                Vector3 there = Ballistics.PositionAt(shot.Start, shot.Velocity, flatTo.magnitude / speed, gravity);
+                float miss = Vector3.Angle(there - shot.Start, to);
+                if (miss < bestMiss)
                 {
-                    bestAngle = angle;
+                    bestMiss = miss;
                     best = target;
                 }
             }

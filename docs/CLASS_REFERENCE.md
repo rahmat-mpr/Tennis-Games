@@ -11,13 +11,13 @@ Defaults are the values in the scene or asset today. Runtime classes are in the 
 
 **Contents**
 
-- [Core](#core): `GameManager`, `ScoreKeeper`, `ScoringRules`, `DifficultySettings`, `CourtSurface`, `Court`, `SnapStep`, `XRInput`, `FrameTimeLog`
-- [Ball](#ball): `TennisBall`, `Ballistics`, `HitResponse`, `ShotOutcome` / `ShotKind`
+- [Core](#core): `GameManager`, `ScoreKeeper`, `ScoringRules`, `DifficultySettings`, `CourtSurface`, `Court`, `SnapStep`, `XRInput`, `GameOptions`, `FrameTimeLog`
+- [Ball](#ball): `TennisBall`, `Ballistics`, `HitResponse`, `ShotOutcome` / `ShotKind`, `BallLaunch`
 - [Racket and hands](#racket-and-hands): `Racket`, `RacketFeel`, `PoseVelocity`, `Grabber`, `HandVisual`
 - [Machine](#machine): `BallMachine`, `StepCue`
 - [Targets](#targets): `Target`, `TargetManager`
 - [Feedback](#feedback): `FeedbackHub`, `ScorePopup`, `ProceduralSfx`, `ProceduralMusic`, `MusicDirector`, `Crowd`, `BallKid`
-- [UI](#ui): `Hud`, `MenuTarget`, `Pedestal`
+- [UI](#ui): `Hud`, `MenuTarget`, `SettingsPanel`, `Pedestal`
 - [Editor](#editor): `SceneBuilder` (+ `.Prefabs`, `.Stadium`), `ArtFactory`, `SponsorArt`, `SceneDump`
 - [Tests and capture](#tests-and-capture): `GameMathTests`, `PreviewCapture`, `DemoAutoPlayer`
 
@@ -35,7 +35,7 @@ The round flow and the hub of the game. It runs the state machine Menu → Count
 | `difficulties` | `DifficultySettings[]`, in menu order |
 | `scoring` | `ScoringRules` |
 | `machine`, `targets`, `racket`, `feedback`, `hud`, `pedestal`, `hands`, `music`, `crowd` | scene references |
-| `menuRoot`, `resultsRoot`, `howToRoot` | the three menu screens |
+| `menuRoot`, `resultsRoot`, `howToRoot`, `settingsRoot` | the menu screens |
 | `menuAimAssist` | 0.7, the assist strength for menu hits |
 | `masterVolume` | 0.6, set as `AudioListener.volume` (−4.4 dB) |
 | `surfaces`, `courtRenderer`, `apronRenderer`, `courtTarget` | court surface switching |
@@ -47,6 +47,7 @@ The round flow and the hub of the game. It runs the state machine Menu → Count
 | `Retry()` | the same level again |
 | `GoToMenu()` | stops everything and shows the menu |
 | `ShowHowTo(bool open)` | swaps the menu targets for the How to Play panel |
+| `ShowSettings(bool open)` | swaps the menu targets for the Settings panel |
 | `CycleCourt()` | next court surface |
 | `static string HighScoreKey(DifficultySettings)` | `highscore_<asset name>` |
 
@@ -157,7 +158,7 @@ Flick a thumbstick to hop 1 m along the baseline behind a black fade. It is acti
 | `bool Busy` | true mid-hop |
 
 - **Notes:**
-  - Stick hysteresis: press past 0.75, re-arm under 0.3.
+  - Stick hysteresis: press past `GameOptions.StickPress` (0.9, 0.75 or 0.55 for LOW, MEDIUM or HIGH), re-arm under 0.3.
   - It resets the motion history of the racket and the grabbers after every hop. Do the same after any other teleport.
 
 ### `XRInput`
@@ -172,6 +173,23 @@ A thin wrapper over `UnityEngine.XR.InputDevices`. It needs no input action asse
 | `float Axis(XRNode, InputFeatureUsage<float>)` | grip, trigger |
 | `Vector2 Stick(XRNode)` | the thumbstick |
 | `bool AnySecondaryButton()` | B or Y |
+
+### `GameOptions`
+`Scripts/Core/GameOptions.cs` · static class
+
+The player's settings, kept in static fields and saved to PlayerPrefs on every change.
+
+| API | |
+|---|---|
+| `int MusicLevel`, `int EffectsLevel` | 0 to `VolumeSteps` (5), clamped; default 5 |
+| `float MusicVolume`, `float EffectsVolume` | the same as 0 to 1 |
+| `int Sensitivity` | 0 LOW, 1 MEDIUM (default), 2 HIGH; names in `SensitivityNames` |
+| `float StickPress` | stick deflection for a snap step at the current sensitivity |
+| `bool StepHelp` | wide-serve marker, lane, arrows and hint; default on |
+| `static event Action Changed` | raised after a change; listeners read the new values |
+
+- **Used by:** `SettingsPanel` (changes them), `MusicDirector`, `FeedbackHub`, `Crowd`, `SnapStep`, `StepCue`, `BallMachine` (read them).
+- **Notes:** the static values and the event are reset when Play starts, so this is safe with Domain Reload off.
 
 ### `FrameTimeLog`
 `Scripts/Core/FrameTimeLog.cs` · MonoBehaviour · creates itself after the scene loads
@@ -250,6 +268,11 @@ Drag-free projectile maths.
 
 `ShotKind` is `In`, `Out` or `Missed`. `ShotOutcome` carries `Kind`, `BasePoints` (before multipliers), `Target` (null when no target was hit) and `Position`. It is the payload of `TennisBall.Resolved`.
 
+### `BallLaunch`
+`Scripts/Ball/BallLaunch.cs` · readonly struct
+
+A ball the moment it is hit or thrown: `Start`, `Velocity` and `Landing` (where it would first land). It is what `Racket` and `Grabber` pass to their `AssistPointProvider`, so the court assist can use the landing and the menu assist the whole path.
+
 ---
 
 ## Racket and hands
@@ -272,7 +295,7 @@ The swept hit test and the ball response. See [Systems § Racket](SYSTEMS.md#1-r
 |---|---|
 | `event Action<TennisBall, Vector3, float, bool> BallHit` | ball, contact, swing speed, sweet spot |
 | `event Action<float> Swung` | |
-| `Func<Vector3, Vector3?> AssistPointProvider` | |
+| `Func<BallLaunch, Vector3?> AssistPointProvider` | the shot in, a point to steer toward out |
 | `float AimAssist` | set per state by `GameManager` |
 | `TakeInHand(bool left)`, `Rest(Transform slot)`, `ResetMotion()` | |
 | `IsHeld`, `LeftHanded`, `HandNode`, `HeadPosition`, `HeadSpeed`, `GripPoint` | |
@@ -397,7 +420,7 @@ While `BallMachine.WideStrike` is set, it shows one glowing chevron per snap ste
 | `spacing` | 0.45 m |
 | `hintedServes` | 3 |
 
-It has no public API. It reads the state in `LateUpdate`.
+It has no public API. It reads the state in `LateUpdate`, and shows nothing while `GameOptions.StepHelp` is off.
 
 ---
 
@@ -479,7 +502,7 @@ One place for game juice: positional sounds, particles, impact flashes and score
 | Other | `Popup(p, text, color, scale)`, `Color DustColor`, `Transform Viewer` |
 
 - **Used by:** `GameManager`, `BallMachine`, `TennisBall`, `MenuTarget`, `Pedestal`.
-- **Notes:** all clips come from `ProceduralSfx` and are made on Awake.
+- **Notes:** all clips come from `ProceduralSfx` and are made on Awake. Every voice is scaled by `GameOptions.EffectsVolume`.
 
 ### `ScorePopup`
 `Scripts/Feedback/ScorePopup.cs` · MonoBehaviour (requires `TMP_Text`) · pooled by `FeedbackHub` from **Feedback/Popup Template**
@@ -574,7 +597,7 @@ The big screen (title or live score), the message line and the results card. It 
 - **Used by:** `GameManager`.
 
 ### `MenuTarget`
-`Scripts/UI/MenuTarget.cs` · MonoBehaviour (requires `SphereCollider`) · prefab **`Menu Target`** · lives on **Menu/Target EASY, NORMAL, HARD, Court, HowTo**, **How To Play/Target BACK**, **Results Menu/Target RETRY, MENU**
+`Scripts/UI/MenuTarget.cs` · MonoBehaviour (requires `SphereCollider`) · prefab **`Menu Target`** · lives on **Menu/Target EASY, NORMAL, HARD, Court, HowTo, Settings**, **How To Play/Target BACK**, **Settings/Target Music Down/Up, Effects Down/Up, Stick Down/Up, Step Help, Settings Back**, **Results Menu/Target RETRY, MENU**
 
 A round button that a menu ball presses by flying into it.
 
@@ -592,10 +615,28 @@ A round button that a menu ball presses by flying into it.
 | `bool Hit(Vector3 at)` | false while cooling down |
 | `SetLabel(string)` | |
 | `static List<MenuTarget> Live` | targets on screen |
-| `static Vector3? AssistPoint(from, landing, maxDegrees = 22)` | |
+| `static Vector3? AssistPoint(BallLaunch shot, float maxDegrees = 22)` | the live target the ball is heading for, judged on its whole path (height counts) |
+| `SetColor(Color)` | recolours the face at runtime, e.g. the STEP HELP toggle when off |
+| `static bool IsBright(Color)`, `static Color LabelColorFor(Color)` | the lettering rule, shared with the builder |
 
 - **Used by:** `TennisBall` (calls `Hit`), `GameManager` (assist, COURT label).
 - **Notes:** size, colour and label are per-instance overrides of the prefab, set by `SceneBuilder.ShapeMenuTarget`.
+
+### `SettingsPanel`
+`Scripts/UI/SettingsPanel.cs` · MonoBehaviour · lives on **Settings**
+
+The settings screen. Its targets' UnityEvents call these methods, and its labels follow `GameOptions.Changed`.
+
+| Settings | |
+|---|---|
+| `musicValue`, `effectsValue`, `sensitivityValue` | the value labels |
+| `stepHelpToggle` | the ON/OFF target |
+| `onColor`, `offColor` | the toggle's colours (green, grey) |
+
+| API | |
+|---|---|
+| `ChangeMusic(int delta)`, `ChangeEffects(int delta)`, `ChangeSensitivity(int delta)` | wired with −1 and +1 to the – and + targets |
+| `ToggleStepHelp()` | wired to the ON/OFF target |
 
 ### `Pedestal`
 `Scripts/UI/Pedestal.cs` · MonoBehaviour · lives on **Pedestal**
@@ -665,7 +706,7 @@ Bakes the made-up sponsor logos (`Brands`) to PNGs in `Textures/Sponsors` with a
 ## Tests and capture
 
 ### `GameMathTests`
-`Tests/EditMode/GameMathTests.cs` · NUnit · 18 cases
+`Tests/EditMode/GameMathTests.cs` · NUnit · 19 cases
 
 | Test | Checks |
 |---|---|
@@ -676,6 +717,7 @@ Bakes the made-up sponsor logos (`Brands`) to PNGs in `Textures/Sponsors` with a
 | `Assist_FullStrength_LandsOnAimPoint`, `Assist_ShortAimFromLowContact_StillClearsNet` | `HitResponse.Assist` |
 | `ScoreKeeper_ComboRaisesMultiplierAndMissResetsIt` | combo and golden maths |
 | `PoseVelocity_RepeatedPhysicsStep_NeitherZeroNorDoubled`, `PoseVelocity_IncludesRotation` | tracked velocity |
+| `GameOptions_ListenersSeeTheNewValueAndLevelsClamp` | settings: a listener reads the new value; levels clamp |
 
 ### `PreviewCapture`
 `Tests/PlayMode/PreviewCapture.cs` · Unity PlayMode tests used as recording tools
@@ -697,6 +739,6 @@ A bot that plays like a person:
 - In a round it winds up and swings at incoming balls, and snap-steps toward wide serves.
 - Its head follows the ball.
 
-It moves the head and controllers, drives `Grabber.Gripping`, and calls `SnapStep.Step` for wide serves. It also replaces `Racket.AssistPointProvider`, aiming at the golden orb or a random live disc, and forces `Racket.AimAssist` to its own `AimAssist` (0.97, much stronger than any difficulty, for nicer videos). Grabbing, hit detection, the ball, scoring and feedback are the real game code.
+It moves the head and controllers, drives `Grabber.Gripping`, reads panels (`Read`, looking spot by spot), and calls `SnapStep.Step` for wide serves. Like a person, it first finishes its stroke, then looks at the lane for 0.45-0.75 s before the first step, and pauses 0.3-0.45 s between steps. It also replaces `Racket.AssistPointProvider`, aiming at the golden orb or a random live disc, and forces `Racket.AimAssist` to its own `AimAssist` (0.97, much stronger than any difficulty, for nicer videos). Grabbing, hit detection, the ball, scoring and feedback are the real game code.
 
 Other settings it exposes include `SwingSpeed` 6.5, `FaceTiltDegrees` −10, `HeadPosition` and `MenuAim`.
