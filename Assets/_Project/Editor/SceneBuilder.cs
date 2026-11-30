@@ -51,7 +51,7 @@ namespace TennisArcade.Editor
             Pedestal pedestal = BuildPedestal(racket, ballTemplate, feedback);
 
             var game = new GameObject("Game").AddComponent<GameManager>();
-            (GameObject menu, MenuTarget courtTarget) = BuildMenu(game, feedback);
+            (GameObject menu, MenuTarget courtTarget) = BuildMenu(game, feedback, difficulties);
             GameObject results = BuildResults(game, feedback);
             Set(game, "howToRoot", BuildHowTo(game, feedback));
 
@@ -239,6 +239,7 @@ namespace TennisArcade.Editor
             }
         }
 
+        /// <summary>The court surfaces, in menu order. The values are only the starting values for a missing asset.</summary>
         private static CourtSurface[] CreateSurfaces() => new[]
         {
             Surface("Hard", new Color(0.16f, 0.34f, 0.62f), new Color(0.18f, 0.42f, 0.36f), 0.75f, 0.85f, Color.clear),
@@ -246,22 +247,23 @@ namespace TennisArcade.Editor
             Surface("Grass", new Color(0.33f, 0.62f, 0.3f), new Color(0.27f, 0.52f, 0.25f), 0.70f, 0.92f, Color.clear),
         };
 
+        /// <summary>
+        /// Loads the court asset, or creates it with these starting values when it does not exist yet. An existing asset
+        /// is never overwritten: once created, the asset (edited in the Inspector) is the source of truth.
+        /// </summary>
         private static CourtSurface Surface(string name, Color court, Color apron, float restitution, float friction, Color dust)
         {
             string path = $"{Root}/Settings/Court {name}.asset";
             var s = AssetDatabase.LoadAssetAtPath<CourtSurface>(path);
-            if (!s)
-            {
-                s = ScriptableObject.CreateInstance<CourtSurface>();
-                AssetDatabase.CreateAsset(s, path);
-            }
+            if (s) return s;
+            s = ScriptableObject.CreateInstance<CourtSurface>();
             s.displayName = name;
             s.courtColor = court;
             s.apronColor = apron;
             s.restitution = restitution;
             s.friction = friction;
             s.dustColor = dust;
-            EditorUtility.SetDirty(s);
+            AssetDatabase.CreateAsset(s, path);
             return s;
         }
 
@@ -637,22 +639,18 @@ namespace TennisArcade.Editor
         // low enough to stay under the big screen from the player's eyes.
         private const float MenuTargetDistance = 4f;
 
-        private static (GameObject menu, MenuTarget courtTarget) BuildMenu(GameManager game, FeedbackHub feedback)
+        private static (GameObject menu, MenuTarget courtTarget) BuildMenu(GameManager game, FeedbackHub feedback, DifficultySettings[] difficulties)
         {
             var menu = new GameObject("Menu");
             menu.transform.position = new Vector3(0f, 0f, PlayerZ);
             // No title or best scores here: the big screen shows both in the menu. The pedestal says what to do.
 
-            (string label, Color color)[] modes =
+            // One target per difficulty, labelled and coloured from its asset. The row is laid out for three.
+            for (int i = 0; i < difficulties.Length; i++)
             {
-                ("EASY", new Color(0.4f, 0.95f, 0.45f)),
-                ("NORMAL", new Color(1f, 0.8f, 0.2f)),
-                ("HARD", new Color(1f, 0.35f, 0.3f)),
-            };
-            for (int i = 0; i < modes.Length; i++)
-            {
+                string label = difficulties[i].displayName.ToUpperInvariant();
                 var position = new Vector3((i - 1) * 1.4f, i == 1 ? 1.35f : 1.2f, MenuTargetDistance);
-                MenuTarget target = MenuTargetAt(modes[i].label, menu.transform, position, 0.48f, modes[i].label, modes[i].color, feedback);
+                MenuTarget target = MenuTargetAt(label, menu.transform, position, 0.48f, label, difficulties[i].color, feedback);
                 UnityEventTools.AddIntPersistentListener(target.onHit, game.StartGame, i);
             }
 
@@ -944,6 +942,7 @@ namespace TennisArcade.Editor
 
         // ---------------------------------------------------------------- assets
 
+        /// <summary>The game's difficulties, in menu order. The values are only the starting values for a missing asset.</summary>
         private static DifficultySettings[] CreateDifficulties()
         {
             return new[]
@@ -954,16 +953,17 @@ namespace TennisArcade.Editor
             };
         }
 
+        /// <summary>
+        /// Loads the difficulty asset, or creates it with these starting values when it does not exist yet. An existing
+        /// asset is never overwritten: once created, the asset (edited in the Inspector) is the source of truth.
+        /// </summary>
         private static DifficultySettings Difficulty(string name, Color color, float interval, Vector2 preBounce, float backhand,
             float jitter, float slide, float wide, Vector2 wideDistance, float assist, int orbs, bool moving, int[] stars)
         {
             string path = $"{Root}/Settings/Difficulty {name}.asset";
             var d = AssetDatabase.LoadAssetAtPath<DifficultySettings>(path);
-            if (!d)
-            {
-                d = ScriptableObject.CreateInstance<DifficultySettings>();
-                AssetDatabase.CreateAsset(d, path);
-            }
+            if (d) return d;
+            d = ScriptableObject.CreateInstance<DifficultySettings>();
             d.displayName = name;
             d.color = color;
             d.roundSeconds = 60f;
@@ -978,7 +978,7 @@ namespace TennisArcade.Editor
             d.floatingTargets = orbs;
             d.movingTargets = moving;
             d.starScores = stars;
-            EditorUtility.SetDirty(d);
+            AssetDatabase.CreateAsset(d, path);
             return d;
         }
 
