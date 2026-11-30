@@ -227,6 +227,11 @@ namespace TennisArcade
         {
             if (State == Phase.Held && _holder) transform.position = _holder.position; // no lag behind the hand on screen
             if (!blobShadow) return;
+            // A held ball (on the stand, where it pops in from zero size, or in a hand) needs no ground shadow. Hiding it
+            // also keeps the size compensation below away from a near-zero ball scale, where it would blow up.
+            bool show = State != Phase.Held;
+            if (blobShadow.gameObject.activeSelf != show) blobShadow.gameObject.SetActive(show);
+            if (!show) return;
             Vector3 p = transform.position;
             float heightFade = Mathf.Clamp01(1f - p.y / 4f);
             blobShadow.SetPositionAndRotation(new Vector3(p.x, 0.004f, p.z), Quaternion.identity);

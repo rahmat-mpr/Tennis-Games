@@ -80,9 +80,42 @@ grep -oE "\[Capture\] (In|Out|Missed) " capture.log | sort | uniq -c
 
 OpenXR errors in the log (`xrCreateInstance`, `Failed to initialize subsystem OpenXR Display`) are normal without a headset. A capture saves and restores the PlayerPrefs it touches, so your high scores survive.
 
-## Build the Windows player
+## Build the players
+
+Both builds are called **Target Rush** (window title and headset app list). Each build menu sets the player settings it needs, so a build is reproducible from code. Batch builds exit with code 1 when the build fails.
+
+### Quest (Android APK)
+
+Run **Tools ▸ Tennis Arcade ▸ Build Quest (Android APK)**. The output goes to `Builds/Quest/TargetRush.apk`.
+
+- **Needs:** the Android Build Support module, with Android SDK & NDK Tools and OpenJDK, installed from Unity Hub.
+- **What the menu sets:**
+  - package `com.targetrush.vrtennis`;
+  - IL2CPP on ARM64 (the Quest has no 32-bit);
+  - Android 12L (API 32) as the minimum and API 34 as the target;
+  - Vulkan, ASTC textures, and an `.apk` rather than a store bundle.
+- **OpenXR:** comes from *Project Settings ▸ XR Plug-in Management ▸ OpenXR* (Android tab), which enables Meta Quest Support and the Oculus Touch, Quest Touch Pro and Touch Plus controller profiles.
+- **The first build is slow:** switching the project to Android re-imports every asset for that platform. Later builds reuse the import.
+- **Install:**
+  1. Put the headset in developer mode.
+  2. Connect it by USB and allow USB debugging in the headset.
+  3. Run `adb install -r Builds/Quest/TargetRush.apk`, or drag the file into Meta Quest Developer Hub.
+  4. In the headset, start it from the app library under *Unknown Sources*.
+- **Frame times on the headset:** `adb logcat -s Unity` shows the `FrameTimeLog` lines. The budget is 13.9 ms at 72 Hz and 11.1 ms at 90 Hz.
+
+```
+Unity.exe -batchmode -quit -projectPath . -buildTarget Android -executeMethod TennisArcade.Editor.SceneBuilder.BuildQuest -logFile quest.log
+```
+
+### Windows (PC VR)
 
 Run **Tools ▸ Tennis Arcade ▸ Build Windows (PC VR)**. The output goes to `Builds/Windows/TargetRush.exe`.
+
+```
+Unity.exe -batchmode -quit -projectPath . -buildTarget StandaloneWindows64 -executeMethod TennisArcade.Editor.SceneBuilder.BuildWindows -logFile windows.log
+```
+
+Build Quest first and Windows last if you run both, so the project is left on the Windows platform for the editor.
 
 - It uses the Mono backend and turns on Frame Timing Stats for `FrameTimeLog`.
 - Leave out the `*_BurstDebugInformation_DoNotShip` folder when you zip the build.

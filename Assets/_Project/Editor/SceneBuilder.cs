@@ -23,6 +23,9 @@ namespace TennisArcade.Editor
         private const string ScenePath = Root + "/Scenes/TennisArcade.unity";
         private const string XrOriginPath = "Assets/Samples/XR Interaction Toolkit/3.5.1/Starter Assets/Prefabs/XR Origin (XR Rig).prefab";
         private const string WindowsBuildPath = "Builds/Windows/TargetRush.exe";
+        private const string QuestBuildPath = "Builds/Quest/TargetRush.apk";
+        private const string ProductName = "Target Rush";
+        private const string AndroidPackage = "com.targetrush.vrtennis";
         private const float PlayerZ = -12.6f;
 
         [MenuItem("Tools/Tennis Arcade/Build Scene", priority = 0)]
@@ -95,18 +98,50 @@ namespace TennisArcade.Editor
             // ponytail: Mono needs no extra Hub module and is plenty for this prototype; switch to IL2CPP once
             // "Windows Build Support (IL2CPP)" is installed if you want the faster backend.
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);
-            PlayerSettings.enableFrameTimingStats = true; // CPU/GPU ms for FrameTimeLog in Player.log
+            Build("Windows", WindowsBuildPath, BuildTarget.StandaloneWindows64, BuildTargetGroup.Standalone);
+        }
+
+        /// <summary>
+        /// Meta Quest APK, sideloaded with adb or Meta Quest Developer Hub. OpenXR with Meta Quest Support (Project
+        /// Settings > XR Plug-in Management > OpenXR, Android tab), IL2CPP on 64-bit ARM (Quest has no 32-bit), Vulkan,
+        /// ASTC textures, and Android 12L (API 32) as the minimum so Quest 2 headsets on older firmware can install it.
+        /// </summary>
+        [MenuItem("Tools/Tennis Arcade/Build Quest (Android APK)", priority = 21)]
+        public static void BuildQuest()
+        {
+            if (!File.Exists(ScenePath)) BuildScene();
+            PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, AndroidPackage);
+            PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
+            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel32;
+            PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevel34;
+            PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
+            PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.Vulkan });
+            EditorUserBuildSettings.androidBuildSubtarget = MobileTextureSubtarget.ASTC;
+            EditorUserBuildSettings.buildAppBundle = false; // an .apk to sideload, not a store bundle
+            Build("Quest", QuestBuildPath, BuildTarget.Android, BuildTargetGroup.Android);
+        }
+
+        private static void Build(string label, string path, BuildTarget target, BuildTargetGroup group)
+        {
+            PlayerSettings.productName = ProductName; // the window title and the name in the headset's app list
+            PlayerSettings.enableFrameTimingStats = true; // CPU/GPU ms for FrameTimeLog in the player log
             var options = new BuildPlayerOptions
             {
                 scenes = new[] { ScenePath },
-                locationPathName = WindowsBuildPath,
-                target = BuildTarget.StandaloneWindows64,
+                locationPathName = path,
+                target = target,
+                targetGroup = group,
                 options = BuildOptions.None,
             };
             BuildReport report = BuildPipeline.BuildPlayer(options);
-            Debug.Log($"[TennisArcade] Windows build {report.summary.result}: {Path.GetFullPath(WindowsBuildPath)} " +
+            Debug.Log($"[TennisArcade] {label} build {report.summary.result}: {Path.GetFullPath(path)} " +
                       $"({report.summary.totalSize / (1024 * 1024)} MB, {report.summary.totalErrors} errors)");
-            if (report.summary.result == BuildResult.Succeeded) EditorUtility.RevealInFinder(WindowsBuildPath);
+            if (Application.isBatchMode)
+            {
+                if (report.summary.result != BuildResult.Succeeded) EditorApplication.Exit(1); // a failed CI build must fail
+            }
+            else if (report.summary.result == BuildResult.Succeeded) EditorUtility.RevealInFinder(path);
         }
 
         // ---------------------------------------------------------------- world

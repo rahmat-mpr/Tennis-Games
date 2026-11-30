@@ -119,8 +119,9 @@ Stand on the yellow marker. Every ball bounces once on your side, and most arriv
 2. Run **Tools ▸ Tennis Arcade ▸ Build Scene**.
 3. To play in the editor, connect a headset through Quest Link or Air Link (or SteamVR) and press Play.
 4. To build the `.exe`, run **Tools ▸ Tennis Arcade ▸ Build Windows (PC VR)**. The output goes to `Builds/Windows/TargetRush.exe`. The build uses the Mono scripting backend, so the IL2CPP Hub module is not needed. Leave out the `*_BurstDebugInformation_DoNotShip` folder when you zip the build.
+5. To build the Quest `.apk`, run **Tools ▸ Tennis Arcade ▸ Build Quest (Android APK)**. The output goes to `Builds/Quest/TargetRush.apk`. It needs the Android Build Support module (with its SDK, NDK and OpenJDK). Install it on a Quest in developer mode with `adb install -r Builds/Quest/TargetRush.apk` or Meta Quest Developer Hub. It then appears under *Unknown Sources* in the app library.
 
-The build uses OpenXR on Windows with the Oculus Touch controller profile. Meta Quest through Link works. Valve Index and HTC Vive need their profile enabled in *Project Settings ▸ XR Plug-in Management ▸ OpenXR*.
+Both builds use OpenXR. The Quest build uses Meta Quest Support with IL2CPP on 64-bit ARM, Vulkan and Android 12L (API 32) or newer. The Windows build uses the Oculus Touch controller profile. Meta Quest through Link works. Valve Index and HTC Vive need their profile enabled in *Project Settings ▸ XR Plug-in Management ▸ OpenXR*.
 
 ### Recording a preview without a headset
 

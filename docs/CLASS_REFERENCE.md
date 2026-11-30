@@ -231,6 +231,7 @@ One ball. Gravity and collisions come from PhysX. The ground bounce is done here
 - **Notes:**
   - It must step after `Racket`, so `PreviousPosition` is still last step's.
   - A menu ball that flies into a `MenuTarget` faster than 2 m/s presses it.
+  - The blob shadow is hidden while the ball is `Held` (on the stand, where it pops in from zero size, or in a hand). Its size is compensated for the ball's scale, which blows up near zero; hiding it also removed one-frame dark flashes from the captures.
   - The static list and event are reset when Play starts, so this is safe with Domain Reload off.
 
 ### `Ballistics`
@@ -669,6 +670,7 @@ static partial class
 |---|---|
 | **Tools ▸ Tennis Arcade ▸ Build Scene** / `BuildScene()` | Builds the whole scene. See [Architecture § Generated content](ARCHITECTURE.md#generated-content-what-the-builder-owns). |
 | **Tools ▸ Tennis Arcade ▸ Build Windows (PC VR)** / `BuildWindows()` | Builds `Builds/Windows/TargetRush.exe` (Mono, Frame Timing Stats on) |
+| **Tools ▸ Tennis Arcade ▸ Build Quest (Android APK)** / `BuildQuest()` | Builds `Builds/Quest/TargetRush.apk` (IL2CPP ARM64, API 32 to 34, Vulkan, ASTC). Both builds go through `Build(...)`, which names the product "Target Rush" and exits with code 1 in batch mode when a build fails. |
 
 Helpers worth knowing when you change the builder:
 
