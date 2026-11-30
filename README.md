@@ -187,4 +187,3 @@ The one rule to know first: **Build Scene regenerates the scene**, so edits made
   - write this README and the developer documentation in `docs/`;
   - make the builds;
   - pick, prepare and export the Sketchfab models in Blender through Blender MCP.
-- **Playtesting and tuning in the headset:** *(fill in what you tested and changed after playing it)*.
