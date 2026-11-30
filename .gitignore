@@ -124,3 +124,6 @@ InitTestScene*.unity*
 
 # Local MCP config (machine-specific paths)
 /.mcp.json
+
+# Office lock files (e.g. a .docx open in Word)
+~$*

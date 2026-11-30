@@ -52,7 +52,7 @@ Stand on the yellow marker. Every ball bounces once on your side, and most arriv
 ## Technical notes
 
 - **Hit detection never misses a ball.** Every physics step I take the ball's previous and current positions and express them in the racket's previous and current poses. A ball that crosses the string plane inside the head ellipse counts as a hit. This is a sweep, so it does not depend on collider overlap and cannot tunnel through the racket, however fast the swing. The returned ball starts just in front of where the strings are at the end of the physics step, not at the contact point, because the racket keeps moving after contact. Otherwise a fast swing could catch the same ball again on the next step. See `Racket.cs`.
-- **Hit response.** The ball reflects off the strings in the racket's frame: restitution on the normal part, friction on the tangential part, then the velocity of the exact point on the strings that met the ball is added back. That velocity includes wrist rotation. The sweet spot in the middle of the strings adds 15 % pace and stronger haptics. On top of that, a light aim assist bends the shot toward the nearest target or back inside the lines. Its strength depends on the difficulty. See `HitResponse.cs`.
+- **Hit response.** The ball reflects off the strings in the racket's frame: restitution on the normal part, friction on the tangential part, then the velocity of the exact point on the strings that met the ball is added back. That velocity includes wrist rotation. The sweet spot in the middle of the strings adds 15 % pace and a longer rumble. On top of that, a light aim assist bends the shot toward the nearest target or back inside the lines. Its strength depends on the difficulty. See `HitResponse.cs`.
 - **Serves.** BallBot solves the ballistics so each ball clears the net, bounces once and reaches a point next to the player's current head position. See `Ballistics.SolveBounceServe`.
 - **Bounces.** The ground bounce is computed by the game instead of PhysX, so a real flight matches the serve solver exactly. The net and the robot still use real PhysX collisions.
 - **Physics rate.** The physics timestep follows the headset refresh rate (`XRDisplaySubsystem.TryGetDisplayRefreshRate`), so the racket sweep and the ball move in step at 72, 90 or 120 Hz.
@@ -60,7 +60,7 @@ Stand on the yellow marker. Every ball bounces once on your side, and most arriv
 - **Feedback.** Hits trigger haptics that scale with swing speed. Every sound effect is synthesised in code (`ProceduralSfx.cs`), so the project contains no third-party audio. There are particle bursts, floating score popups, a ball trail and a blob shadow under the ball to help judge depth.
 - **Atmosphere.**
   - *Adaptive music* (`MusicDirector`, `ProceduralMusic`): a 112 BPM loop in four layers (pad, bass, drums, lead). All layers start on the same DSP time so they stay in sync. The menu plays only the soft layers. Drums come in during play, the lead comes in on a combo or golden ×2, and every layer plays in the last 10 seconds.
-  - *Crowd* (`Crowd`): a constant murmur, cheers for target hits, applause for plain in-court shots, and a groan for misses that grows louder when a combo breaks. About 300 instanced spectators bounce when they cheer.
+  - *Crowd* (`Crowd`): a constant murmur, cheers for target hits, applause for plain in-court shots, and a groan for misses that grows louder when a combo breaks. About 520 spectators bounce when they cheer.
   - *Combo calls*: NICE! / GREAT! / ON FIRE! / UNSTOPPABLE! with a short jingle.
   - *BallBot reacts*: it wobbles when you score and hops when you miss.
   - *Hot trail*: the ball trail turns orange during a combo and gold during ×2.
@@ -104,7 +104,7 @@ Stand on the yellow marker. Every ball bounces once on your side, and most arriv
     - All static parts are merged into one mesh per material, so the whole stadium costs a few draw calls.
   - **Sponsors** are made-up brands, so there are no trademark or licence issues. Their logos are baked to PNGs by `Editor/SponsorArt.cs` into `Textures/Sponsors`. Baking needs a GPU: a batch build with `-nographics` keeps the PNGs already there.
     - They appear on the LED boards around the court and on the roof ribbon.
-    - To use your own artwork, replace a PNG and rebuild the scene.
+    - A Build Scene with a GPU bakes them again and overwrites the PNGs. To use your own artwork, see [Workflows](docs/WORKFLOWS.md#replace-the-sponsor-logos).
   - About 520 spectators wave their arms, and some wear caps. The back rows are emptier.
   - The court has subtle surface noise and a painted logo. BallBot is 1.4× bigger, so it reads as a character.
 - **Mix.** The master level is set to -4.4 dB. Measured on a captured round: about -19 LUFS integrated and -1.8 dBFS peak.
@@ -135,89 +135,15 @@ ffmpeg -framerate 30 -i C:\temp\session\frame_%05d.jpg -i C:\temp\session\audio.
 
 ## For the next developer
 
-### Where things live
+The full developer documentation is in [`docs/`](docs/README.md):
 
-| Folder (`Assets/_Project/`) | What is in it |
-|---|---|
-| `Scripts/Core` | `GameManager` (round flow), `ScoreKeeper`, `SnapStep`, `XRInput`, the data classes `DifficultySettings`, `CourtSurface` and `ScoringRules`, `Court` (court dimensions) |
-| `Scripts/Ball` | `TennisBall` (flight, bounces, outcome), `Ballistics` (serve solver), `HitResponse` (racket bounce and aim assist), `ShotOutcome` |
-| `Scripts/Racket` | `Racket` (swept hit test), `RacketFeel` (data class for the hit response), `Grabber` (picking up the racket and balls), `HandVisual` (finger poses), `PoseVelocity` |
-| `Scripts/Machine` | `BallMachine` (BallBot: serves, wide serves, eyes), `StepCue` (arrows toward a wide serve) |
-| `Scripts/Targets` | `Target`, `TargetManager` (placement, golden orb, aim-assist points) |
-| `Scripts/Feedback` | `FeedbackHub` (sound, particles, haptics, popups), `ProceduralSfx`, `ProceduralMusic`, `MusicDirector`, `Crowd`, `BallKid`, `ScorePopup` |
-| `Scripts/UI` | `Hud` (big screen), `MenuTarget`, `Pedestal` |
-| `Editor` | `SceneBuilder` (builds the whole scene), `SceneBuilder.Prefabs` (builds the prefabs), `SceneBuilder.Stadium`, `ArtFactory` (generated meshes and textures), `SponsorArt` (logo bake), `SceneDump` (scene snapshot for comparing builds) |
-| `Settings` | The data assets: `Difficulty Easy/Normal/Hard`, `Court Hard/Clay/Grass`, `Scoring Rules`, `Racket Feel`, `Post FX` |
-| `Prefabs` | `Ball`, `BallBot`, `Menu Target`, `Floor Target` (base) with the variants `Floor Target Large/Medium/Small`, and `Orb` (base) with the variant `Golden Orb` |
-| `Tests/EditMode` | Unit tests for the maths and scoring |
-| `Tests/PlayMode` | Not tests: the capture tools (`PreviewCapture`, `DemoAutoPlayer`) that record stills and videos |
-| `Models`, `Textures`, `Shaders`, `Physics` | Imported models, sponsor logos and noise, the hologram hand shader, the ball's physics material |
-| `Materials`, `Meshes`, `Scenes` | Written by `SceneBuilder` |
+- [Game tour](docs/GAME_TOUR.md): the game screen by screen, with numbered in-game screenshots.
+- [Architecture](docs/ARCHITECTURE.md): folders, assemblies, the scene's objects, who talks to whom, game states, timing, coordinates, data.
+- [Systems](docs/SYSTEMS.md): how each mechanic works, with its numbers.
+- [Workflows](docs/WORKFLOWS.md): building, testing, capturing, tuning, adding content, prefabs, the Windows build, troubleshooting.
+- [Class reference](docs/CLASS_REFERENCE.md): every class, its settings and API, and who uses it.
 
-### How a round flows
-
-`GameManager` runs the states Menu → Countdown → Playing → Ending → Results. In a round:
-
-1. `BallMachine` serves on the `DifficultySettings` timing. `Ballistics` aims each ball beside the player's head, or at a wide spot. For a wide serve, `BallMachine.WideStrike` is set: `StepCue` shows arrows toward it and the player hops there with `SnapStep`.
-2. `Racket` detects the hit and `HitResponse` sends the ball back.
-3. `TennisBall` decides the outcome when the return bounces or hits a floating target, or when a serve goes past the player. The outcome is a `ShotOutcome`: in (with the target, if any, and its points), out, or missed. Then `TennisBall` raises `TennisBall.Resolved`.
-4. `GameManager` scores it through `ScoreKeeper`, tells `TargetManager` to respawn the target, and drives the `Hud`, `FeedbackHub`, `Crowd` and `MusicDirector`.
-
-Systems talk through C# events (`TennisBall.Resolved`, `Racket.BallHit`, `Racket.Swung`) and serialized references set by `SceneBuilder`. Nothing uses `Find` or singletons. Menu targets call public `GameManager` methods (`StartGame`, `CycleCourt`, `ShowHowTo`, `Retry`, `GoToMenu`) through persistent UnityEvents.
-
-Saved data is PlayerPrefs only: `court` (the last surface) and one high score per difficulty, keyed by the asset's name (`highscore_Difficulty Hard`). Scores saved under the old keys (`highscore_0..2`, by menu position) move to the new keys on the first launch.
-
-### The rebuild rule
-
-**Build Scene** throws the scene away and builds it again. What survives a rebuild:
-
-| You change... | Where | Survives Build Scene? |
-|---|---|---|
-| Difficulty, court, scoring or racket feel values | the assets in `Settings/`, in the Inspector | **Yes.** The builder only creates them when they are missing. Delete an asset and rebuild to get the starting values back. |
-| The ball, targets, menu target or BallBot (looks, parts, component values) | the prefabs in `Prefabs/`, in Prefab Mode | **Yes.** Same rule: a prefab is only built when it is missing. Delete it and rebuild to get the generated version back. Size, colour and label of each menu target, and the scene references, are set per instance by the builder. |
-| Anything else in the scene (positions, component values, new objects) | the scene | **No.** Change `SceneBuilder` instead, then rebuild. |
-| Colours of generated materials | `Materials/` | **No.** They are set in `SceneBuilder` (`Mat(...)`, `GlowMat(...)`). |
-| Tunables on other components (BallMachine strike zone, target zones, snap step) | the field's default in its script, or a `Set(...)` call in `SceneBuilder` | Yes, after a rebuild. Changing a default in a script does not touch the current scene until you rebuild. |
-| Sponsor logos | the PNGs in `Textures/Sponsors` | Yes |
-
-Data assets are read while the game runs, so edits apply without a rebuild (scoring from the next round). Unlike component values, edits made to an asset in Play mode stay after you press Stop, which makes tuning in the headset easy.
-
-If you would rather edit the scene by hand from now on, stop using Build Scene. The scene and its assets are complete on their own.
-
-### Common changes
-
-- **Tune a difficulty:** select `Settings/Difficulty Hard` (for example) and edit it. The fields are grouped under headers, and the less obvious ones have tooltips.
-- **Add a court surface:** add a line to `CreateSurfaces()` in `SceneBuilder`, then rebuild. The COURT target cycles through all of them.
-- **Add a difficulty:** add a line to `CreateDifficulties()`, then rebuild. The menu row in `BuildMenu` is laid out for three targets, so move them to make room. High scores are kept per asset name, so the order can change. `PreviewCapture` also lists the level names.
-- **Change scoring:** `Settings/Scoring Rules` holds every number: in-court points, the points of each floor disc (large, medium, small) and orb, the golden orb's points, multiplier, duration and timing, and the combo steps. The numbers on the floor discs follow it.
-- **Tune the racket:** `Settings/Racket Feel` (string bounce, sweet spot, return speeds, hit rumble). The head size stays on the `Racket` component, because it matches the 3D model; it is set in `BuildRacket()`.
-- **Restyle the ball, a target, the menu targets or BallBot:** open its prefab in `Prefabs/`. A change to `Floor Target` or `Orb` reaches their variants too.
-- **Add a menu target:** call `MenuTargetAt(...)` and wire `onHit` to a public method with `UnityEventTools`. See `BuildMenu()` and `BuildHowTo()`.
-
-### Checks
-
-Close the Unity editor first: batch mode cannot open a project that is already open.
-
-```
-Unity.exe -batchmode -quit -nographics -projectPath . -executeMethod TennisArcade.Editor.SceneBuilder.BuildScene -logFile build.log
-Unity.exe -batchmode -projectPath . -runTests -testPlatform EditMode -testFilter TennisArcade -testResults C:\temp\editmode.xml
-```
-
-The capture tools (see *Recording a preview without a headset*) also take `TENNIS_SESSION_LEVEL` (`EASY`, `NORMAL` or `HARD`) and `TENNIS_STILLS_DIR` (close-up stills of the hands, menu, How to Play panel, snap step and a wide serve).
-
-**Changing the builder without changing the game.** `SceneDump` writes every object in the scene with its world pose and every serialized value to a sorted text file. Dump, change `SceneBuilder`, rebuild, dump again, and diff the two files: only the changes you meant should show.
-
-```
-set TENNIS_DUMP=C:\temp\before.txt
-Unity.exe -batchmode -quit -nographics -projectPath . -executeMethod TennisArcade.Editor.SceneDump.Dump -logFile dump.log
-```
-
-The keyboard shortcuts 1/2/3 (start a level) and R (back to the menu) are for desktop testing. They work in the editor and in development builds, not in release builds.
-
-### Known debt
-
-- **Only the reusable pieces are prefabs.** The court, stadium, pedestal, racket, hands, HUD and menus are still built straight into the scene by `SceneBuilder`.
-- **`GameManager` does a lot:** round flow, scoring, high scores, the court surface and the music and crowd intensity. Split it (for example a high-score store and a court selector) when a new mode such as Rally is added.
+The one rule to know first: **Build Scene regenerates the scene**, so edits made by hand in the scene are lost. Tune the data assets in `Settings/` and the prefabs in `Prefabs/`, which the builder only creates when they are missing (`Post FX` is the exception: the builder sets it every time), or change `SceneBuilder`.
 
 ## What works
 
