@@ -95,7 +95,7 @@ namespace TennisArcade.Editor
         public static void BuildWindows()
         {
             if (!File.Exists(ScenePath)) BuildScene();
-            // ponytail: Mono needs no extra Hub module and is plenty for this prototype; switch to IL2CPP once
+            // Mono needs no extra Hub module and is plenty for this prototype; switch to IL2CPP once
             // "Windows Build Support (IL2CPP)" is installed if you want the faster backend.
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);
             Build("Windows", WindowsBuildPath, BuildTarget.StandaloneWindows64, BuildTargetGroup.Standalone);

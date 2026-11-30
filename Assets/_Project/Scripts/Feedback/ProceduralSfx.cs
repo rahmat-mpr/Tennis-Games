@@ -4,7 +4,7 @@ namespace TennisArcade
 {
     /// <summary>
     /// Synthesises every sound effect at startup, so the project ships with no third-party audio.
-    /// ponytail: tiny additive synth; swap in recorded SFX if the sound design matters more than zero dependencies.
+    /// Tiny additive synth; swap in recorded SFX if the sound design matters more than zero dependencies.
     /// </summary>
     public static class ProceduralSfx
     {

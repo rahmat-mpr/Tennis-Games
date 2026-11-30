@@ -128,7 +128,7 @@ namespace TennisArcade
         private void PlaceFloor(Target target)
         {
             Vector3 best = RandomPoint(0.002f);
-            // ponytail: rejection sampling, 20 tries is enough for 3 discs on a 6.6 x 7.6 m zone.
+            // Rejection sampling, 20 tries is enough for 3 discs on a 6.6 x 7.6 m zone.
             for (int attempt = 0; attempt < 20; attempt++)
             {
                 Vector3 candidate = RandomPoint(0.002f);

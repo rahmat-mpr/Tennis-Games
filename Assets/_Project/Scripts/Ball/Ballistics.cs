@@ -53,7 +53,7 @@ namespace TennisArcade
             flat.y = 0f;
             float bestError = float.MaxValue;
 
-            // ponytail: 61-step linear scan, plenty for one solve per serve.
+            // 61-step linear scan, plenty for one solve per serve.
             for (float f = 0.35f; f <= 0.951f; f += 0.01f)
             {
                 Vector3 bounce = p.Launch + flat * f;
@@ -76,7 +76,7 @@ namespace TennisArcade
                     bouncePoint = bounce;
                 }
             }
-            // ponytail: a fast serve can't always rise to a high strike point; within 30 cm is still on the racket's arc.
+            // A fast serve can't always rise to a high strike point; within 30 cm is still on the racket's arc.
             return bestError < 0.3f;
         }
 

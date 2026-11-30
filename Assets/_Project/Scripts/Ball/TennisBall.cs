@@ -148,7 +148,7 @@ namespace TennisArcade
             else Release(); // a menu ball off the stand or out of the air stays a menu ball
             Body.position = position;
             Body.linearVelocity = velocity;
-            Body.angularVelocity = Vector3.Cross(Vector3.up, velocity) * 2f; // ponytail: cosmetic spin only, no Magnus
+            Body.angularVelocity = Vector3.Cross(Vector3.up, velocity) * 2f; // cosmetic spin only, no Magnus
             PreviousPosition = position;
         }
 

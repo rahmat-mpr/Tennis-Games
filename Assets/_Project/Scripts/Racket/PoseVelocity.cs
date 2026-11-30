@@ -30,7 +30,7 @@ namespace TennisArcade
                 return;
             }
 
-            // ponytail: the time is when physics first saw the pose, not when tracking sampled it, so after a dropped
+            // The time is when physics first saw the pose, not when tracking sampled it, so after a dropped
             // frame one estimate can be off by a frame. Read the device's own velocity if that ever matters.
             if (pose.position != _to.position || pose.rotation != _to.rotation)
             {

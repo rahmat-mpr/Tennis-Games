@@ -7,7 +7,7 @@ namespace TennisArcade
     /// <summary>
     /// One hand. Squeeze grip (or trigger) near the racket handle to take the racket (it then stays in that hand), or
     /// near a menu ball to hold it; let go to throw. A thrown ball heading roughly at a menu target is bent toward it.
-    /// ponytail: own grab instead of XRI interactables: the racket must sit exactly on the controller for the swept
+    /// Own grab instead of XRI interactables: the racket must sit exactly on the controller for the swept
     /// hit test, and the capture bot drives <see cref="Gripping"/> without an input device.
     /// </summary>
     [DefaultExecutionOrder(-60)] // grabs and throws land before the racket and the balls step

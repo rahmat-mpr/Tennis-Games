@@ -7,7 +7,7 @@ namespace TennisArcade
     /// Generates a 4-bar loop (A minor, 112 BPM) as four equal-length stems: pad, bass, drums, lead.
     /// Stems share a sample count so they stay locked when started with the same PlayScheduled time.
     /// Note tails that run past the end wrap to the start, so the loop is seamless.
-    /// ponytail: tiny event synth, no mixer or middleware; swap for authored music if the budget allows.
+    /// Tiny event synth, no mixer or middleware; swap for authored music if the budget allows.
     /// </summary>
     public static class ProceduralMusic
     {
