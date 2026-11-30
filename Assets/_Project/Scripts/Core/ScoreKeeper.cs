@@ -2,11 +2,12 @@ using UnityEngine;
 
 namespace TennisArcade
 {
-    /// <summary>Plain score and combo bookkeeping for one round.</summary>
+    /// <summary>Plain score and combo bookkeeping for one round. The rules come from <see cref="ScoringRules"/>.</summary>
     public class ScoreKeeper
     {
-        public const int MaxMultiplier = 4;
-        public const int ShotsPerMultiplierStep = 3;
+        public int ShotsPerMultiplierStep { get; }
+        public int MaxMultiplier { get; }
+        public int GoldenMultiplier { get; }
 
         public int Score { get; private set; }
         public int Combo { get; private set; }
@@ -17,10 +18,14 @@ namespace TennisArcade
         public int Multiplier => Mathf.Min(1 + Combo / ShotsPerMultiplierStep, MaxMultiplier);
         public float Accuracy => Shots == 0 ? 0f : (float)ShotsIn / Shots;
 
-        public void Reset()
+        public ScoreKeeper(int shotsPerMultiplierStep = 3, int maxMultiplier = 4, int goldenMultiplier = 2)
         {
-            Score = Combo = BestCombo = Shots = ShotsIn = 0;
+            ShotsPerMultiplierStep = Mathf.Max(1, shotsPerMultiplierStep);
+            MaxMultiplier = Mathf.Max(1, maxMultiplier);
+            GoldenMultiplier = Mathf.Max(1, goldenMultiplier);
         }
+
+        public ScoreKeeper(ScoringRules rules) : this(rules.shotsPerMultiplierStep, rules.maxMultiplier, rules.goldenMultiplier) { }
 
         /// <summary>Counts a good shot and returns the points it earned after combo and golden multipliers.</summary>
         public int RegisterIn(int basePoints, bool golden)
@@ -29,7 +34,7 @@ namespace TennisArcade
             ShotsIn++;
             Combo++;
             if (Combo > BestCombo) BestCombo = Combo;
-            int points = basePoints * Multiplier * (golden ? 2 : 1);
+            int points = basePoints * Multiplier * (golden ? GoldenMultiplier : 1);
             Score += points;
             return points;
         }

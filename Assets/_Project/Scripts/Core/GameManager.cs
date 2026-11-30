@@ -12,6 +12,7 @@ namespace TennisArcade
         public enum State { Menu, Countdown, Playing, Ending, Results }
 
         [SerializeField] private DifficultySettings[] difficulties;
+        [SerializeField] private ScoringRules scoring;
         [SerializeField] private BallMachine machine;
         [SerializeField] private TargetManager targets;
         [SerializeField] private Racket racket;
@@ -25,7 +26,6 @@ namespace TennisArcade
         [SerializeField, Range(0f, 1f)] private float menuAimAssist = 0.7f;
         [SerializeField] private MusicDirector music;
         [SerializeField] private Crowd crowd;
-        [SerializeField] private float goldenDuration = 8f;
         [Tooltip("Master gain (-4.4 dB) so music, crowd and SFX together keep about 1 dB of peak headroom.")]
         [SerializeField, Range(0f, 1f)] private float masterVolume = 0.6f;
 
@@ -45,7 +45,7 @@ namespace TennisArcade
 
         public State Current { get; private set; }
 
-        private readonly ScoreKeeper _score = new();
+        private ScoreKeeper _score;
         private DifficultySettings _difficulty;
         private int _difficultyIndex;
         private float _roundEndsAt;
@@ -55,6 +55,12 @@ namespace TennisArcade
         private readonly List<XRDisplaySubsystem> _displays = new();
 
         private bool GoldenActive => Time.time < _goldenUntil;
+
+        private void Awake()
+        {
+            _score = new ScoreKeeper(scoring);
+            MoveOldHighScores();
+        }
 
         private void OnEnable()
         {
@@ -157,7 +163,7 @@ namespace TennisArcade
             resultsRoot.SetActive(false);
             hud.ShowResults("");
             hud.ShowStars(false);
-            _score.Reset();
+            _score = new ScoreKeeper(scoring); // fresh rules each round, so scoring edits apply
             _goldenUntil = 0f;
             hud.ShowScoreboard(true);
             hud.SetScore(0);
@@ -207,7 +213,7 @@ namespace TennisArcade
             machine.End();
             targets.End();
 
-            string key = HighScoreKey(_difficultyIndex);
+            string key = HighScoreKey(_difficulty);
             int best = PlayerPrefs.GetInt(key, 0);
             bool record = _score.Score > best;
             if (record) PlayerPrefs.SetInt(key, _score.Score);
@@ -254,16 +260,23 @@ namespace TennisArcade
         {
             SyncPhysicsRate();
 
-            bool restart = XRInput.AnySecondaryButton() || (Keyboard.current != null && Keyboard.current.rKey.isPressed);
+            bool restart = XRInput.AnySecondaryButton();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            // Desktop testing without a headset (left out of release builds): R = back to the menu, 1/2/3 = start a level.
+            Keyboard keys = Keyboard.current;
+            if (keys != null)
+            {
+                restart |= keys.rKey.isPressed;
+                if (Current == State.Menu)
+                {
+                    if (keys.digit1Key.wasPressedThisFrame) StartGame(0);
+                    if (keys.digit2Key.wasPressedThisFrame) StartGame(1);
+                    if (keys.digit3Key.wasPressedThisFrame) StartGame(2);
+                }
+            }
+#endif
             if (restart && !_restartHeld && Current != State.Menu) GoToMenu();
             _restartHeld = restart;
-
-            if (Keyboard.current != null && Current == State.Menu)
-            {
-                if (Keyboard.current.digit1Key.wasPressedThisFrame) StartGame(0);
-                if (Keyboard.current.digit2Key.wasPressedThisFrame) StartGame(1);
-                if (Keyboard.current.digit3Key.wasPressedThisFrame) StartGame(2);
-            }
 
             if (Current != State.Playing) return;
             float left = _roundEndsAt - Time.time;
@@ -277,7 +290,7 @@ namespace TennisArcade
         private void UpdateIntensity(float secondsLeft)
         {
             bool finale = secondsLeft <= FinaleSeconds;
-            bool hot = _score.Combo >= ScoreKeeper.ShotsPerMultiplierStep || GoldenActive;
+            bool hot = _score.Combo >= _score.ShotsPerMultiplierStep || GoldenActive;
             music.SetMood(finale ? MusicDirector.Mood.Finale : hot ? MusicDirector.Mood.Hype : MusicDirector.Mood.Playing);
             crowd.SetBuzz(finale || hot ? 1.5f : 1f);
 
@@ -303,7 +316,7 @@ namespace TennisArcade
         {
             feedback.Hit(contact, swingSpeed, sweet);
             if (GoldenActive) ball.SetTrailColor(Gold);
-            else if (_score.Combo >= ScoreKeeper.ShotsPerMultiplierStep) ball.SetTrailColor(HotTrail);
+            else if (_score.Combo >= _score.ShotsPerMultiplierStep) ball.SetTrailColor(HotTrail);
         }
 
         private void OnSwung(float speed) => feedback.Swing(racket.HeadPosition, speed);
@@ -319,7 +332,7 @@ namespace TennisArcade
                 feedback.Miss(outcome.Position, outcome.Kind == ShotKind.Out ? "OUT" : "MISS");
                 hud.SetScore(_score.Score);
                 machine.React(false);
-                crowd.Groan(lostCombo >= ScoreKeeper.ShotsPerMultiplierStep ? 1f : 0.35f);
+                crowd.Groan(lostCombo >= _score.ShotsPerMultiplierStep ? 1f : 0.35f);
                 if (lostCombo >= 6) hud.Flash("COMBO LOST", new Color(1f, 0.45f, 0.4f), 0.9f);
                 return;
             }
@@ -328,7 +341,7 @@ namespace TennisArcade
             bool golden = target && target.IsGolden;
             if (golden)
             {
-                _goldenUntil = Time.time + goldenDuration;
+                _goldenUntil = Time.time + scoring.goldenDuration;
                 hud.Flash("GOLD x2!", Gold, 1.2f);
                 music.Duck(0.8f);
             }
@@ -344,7 +357,7 @@ namespace TennisArcade
             if (target) targets.OnTargetHit(target);
 
             machine.React(true);
-            if (target) crowd.Cheer(golden || target.Points >= 50 ? 1f : 0.6f);
+            if (target) crowd.Cheer(golden || target.Points >= scoring.TopFloorPoints ? 1f : 0.6f);
             else crowd.Applaud(0.35f);
             AnnounceCombo(_score.Combo);
         }
@@ -370,10 +383,24 @@ namespace TennisArcade
         {
             var text = "BEST  ";
             for (int i = 0; i < difficulties.Length; i++)
-                text += $"{difficulties[i].displayName} {PlayerPrefs.GetInt(HighScoreKey(i), 0):N0}   ";
+                text += $"{difficulties[i].displayName} {PlayerPrefs.GetInt(HighScoreKey(difficulties[i]), 0):N0}   ";
             return text.TrimEnd();
         }
 
-        private static string HighScoreKey(int index) => $"highscore_{index}";
+        /// <summary>High scores are kept per difficulty asset name (e.g. "highscore_Difficulty Hard"), so reordering is safe.</summary>
+        public static string HighScoreKey(DifficultySettings difficulty) => $"highscore_{difficulty.name}";
+
+        /// <summary>Scores saved before the key change were stored by menu position ("highscore_0"); move them once.</summary>
+        private void MoveOldHighScores()
+        {
+            for (int i = 0; i < difficulties.Length; i++)
+            {
+                string old = $"highscore_{i}";
+                if (!PlayerPrefs.HasKey(old)) continue;
+                string key = HighScoreKey(difficulties[i]);
+                PlayerPrefs.SetInt(key, Mathf.Max(PlayerPrefs.GetInt(key, 0), PlayerPrefs.GetInt(old)));
+                PlayerPrefs.DeleteKey(old);
+            }
+        }
     }
 }

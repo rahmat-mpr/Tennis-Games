@@ -24,14 +24,10 @@ namespace TennisArcade
         [Header("Head shape (metres)")]
         [SerializeField] private float headHalfWidth = 0.15f;
         [SerializeField] private float headHalfLength = 0.18f;
-        [SerializeField] private float sweetSpotRadius = 0.065f;
 
         [Header("Response")]
-        [SerializeField, Range(0f, 1f)] private float restitution = 0.8f;
-        [SerializeField, Range(0f, 1f)] private float tangentKeep = 0.7f;
-        [SerializeField] private float sweetSpotBoost = 1.15f;
-        [SerializeField] private float minReturnSpeed = 9f;
-        [SerializeField] private float maxReturnSpeed = 32f;
+        [Tooltip("String bounce, sweet spot, return speeds and hit rumble.")]
+        [SerializeField] private RacketFeel feel;
 
         [Header("Swing feedback")]
         [SerializeField] private TrailRenderer swingTrail;
@@ -141,9 +137,9 @@ namespace TennisArcade
             Vector3 ballVelocity = ball.Velocity;
             if (Vector3.Dot(ballVelocity - racketVelocity, normal) >= 0f) return; // already separating
 
-            Vector3 velocity = HitResponse.Reflect(ballVelocity, racketVelocity, normal, restitution, tangentKeep);
-            bool sweet = new Vector2(local.y, local.z).magnitude <= sweetSpotRadius;
-            if (sweet) velocity *= sweetSpotBoost;
+            Vector3 velocity = HitResponse.Reflect(ballVelocity, racketVelocity, normal, feel.restitution, feel.tangentKeep);
+            bool sweet = new Vector2(local.y, local.z).magnitude <= feel.sweetSpotRadius;
+            if (sweet) velocity *= feel.sweetSpotBoost;
 
             // Launch from just in front of where the strings are now, at the end of the step, not where they met the
             // ball: the racket keeps moving after contact, and a ball left behind the face gets hit again next step.
@@ -151,15 +147,15 @@ namespace TennisArcade
             float gravity = -Physics.gravity.y;
             if (velocity.z > 0f)
             {
-                velocity = HitResponse.EnsureMinSpeed(velocity, minReturnSpeed);
+                velocity = HitResponse.EnsureMinSpeed(velocity, feel.minReturnSpeed);
                 Vector3? aim = AssistPointProvider?.Invoke(HitResponse.PredictLanding(start, velocity, gravity, r));
                 if (aim.HasValue) velocity = HitResponse.Assist(start, velocity, aim.Value, AimAssist, gravity);
             }
-            velocity = Vector3.ClampMagnitude(velocity, maxReturnSpeed);
+            velocity = Vector3.ClampMagnitude(velocity, feel.maxReturnSpeed);
 
             ball.Hit(start, velocity);
             float swingSpeed = racketVelocity.magnitude;
-            XRInput.Haptic(HandNode, Mathf.Lerp(0.35f, 1f, swingSpeed / 12f), sweet ? 0.09f : 0.06f);
+            XRInput.Haptic(HandNode, Mathf.Lerp(feel.hitRumble.x, feel.hitRumble.y, swingSpeed / feel.fullRumbleSwing), sweet ? 0.09f : 0.06f);
             BallHit?.Invoke(ball, contactPosition, swingSpeed, sweet);
         }
 

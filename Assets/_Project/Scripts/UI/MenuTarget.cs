@@ -15,6 +15,9 @@ namespace TennisArcade
         /// <summary>Targets on screen now, for the aim assist.</summary>
         public static readonly List<MenuTarget> Live = new();
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => Live.Clear(); // static state outlives Play mode when Domain Reload is off
+
         [SerializeField] private Transform face;
         [SerializeField] private TMP_Text label;
         [SerializeField] private FeedbackHub feedback;

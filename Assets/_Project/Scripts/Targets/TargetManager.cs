@@ -6,10 +6,8 @@ namespace TennisArcade
     /// <summary>Places, scores and respawns the targets on the opponent court.</summary>
     public class TargetManager : MonoBehaviour
     {
-        /// <summary>Points for a ball that lands in but misses every target.</summary>
-        public const int CourtPoints = 5;
-
-        [SerializeField] private Target[] floorTargets;
+        [SerializeField] private ScoringRules scoring;
+        [SerializeField] private Target[] floorTargets; // large, medium, small: ScoringRules.floorPoints follows this order
         [SerializeField] private Target[] floatingTargets;
         [SerializeField] private Target goldenTarget;
 
@@ -19,10 +17,6 @@ namespace TennisArcade
         [SerializeField] private Vector2 floatHeight = new(1.3f, 2.4f);
         [SerializeField] private float respawnDelay = 0.6f;
 
-        [Header("Golden orb")]
-        [SerializeField] private float goldenEvery = 14f;
-        [SerializeField] private float goldenLifetime = 6f;
-
         [Header("Aim assist")]
         [SerializeField] private float assistRadius = 2.5f;
 
@@ -31,8 +25,22 @@ namespace TennisArcade
         private float _nextGoldenAt;
         private float _goldenHideAt;
 
+        /// <summary>Points for a ball that lands in but misses every target.</summary>
+        public int CourtPoints => scoring.courtPoints;
+
+        private void Awake() => ApplyScoring();
+
+        /// <summary>Hands each target its points from the scoring asset (again every round, so edits apply).</summary>
+        private void ApplyScoring()
+        {
+            for (int i = 0; i < floorTargets.Length && i < scoring.floorPoints.Length; i++) floorTargets[i].SetPoints(scoring.floorPoints[i]);
+            foreach (Target t in floatingTargets) t.SetPoints(scoring.orbPoints);
+            goldenTarget.SetPoints(scoring.goldenPoints);
+        }
+
         public void Begin(DifficultySettings difficulty)
         {
+            ApplyScoring();
             _difficulty = difficulty;
             _running = true;
             foreach (Target t in floorTargets) PlaceFloor(t);
@@ -42,7 +50,7 @@ namespace TennisArcade
                 else floatingTargets[i].Hide();
             }
             goldenTarget.Hide();
-            _nextGoldenAt = Time.time + goldenEvery * 0.6f;
+            _nextGoldenAt = Time.time + scoring.goldenEvery * 0.6f;
         }
 
         public void End()
@@ -108,8 +116,8 @@ namespace TennisArcade
             if (!goldenTarget.IsAlive && Time.time >= _nextGoldenAt)
             {
                 PlaceFloating(goldenTarget);
-                _goldenHideAt = Time.time + goldenLifetime;
-                _nextGoldenAt = Time.time + goldenEvery;
+                _goldenHideAt = Time.time + scoring.goldenLifetime;
+                _nextGoldenAt = Time.time + scoring.goldenEvery;
             }
             else if (goldenTarget.IsAlive && Time.time >= _goldenHideAt)
             {

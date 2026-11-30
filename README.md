@@ -139,15 +139,16 @@ ffmpeg -framerate 30 -i C:\temp\session\frame_%05d.jpg -i C:\temp\session\audio.
 
 | Folder (`Assets/_Project/`) | What is in it |
 |---|---|
-| `Scripts/Core` | `GameManager` (round flow), `ScoreKeeper`, `SnapStep`, `XRInput`, the two data classes `DifficultySettings` and `CourtSurface`, `Court` (court dimensions) |
+| `Scripts/Core` | `GameManager` (round flow), `ScoreKeeper`, `SnapStep`, `XRInput`, the data classes `DifficultySettings`, `CourtSurface` and `ScoringRules`, `Court` (court dimensions) |
 | `Scripts/Ball` | `TennisBall` (flight, bounces, outcome), `Ballistics` (serve solver), `HitResponse` (racket bounce and aim assist), `ShotOutcome` |
-| `Scripts/Racket` | `Racket` (swept hit test), `Grabber` (picking up the racket and balls), `HandVisual` (finger poses), `PoseVelocity` |
+| `Scripts/Racket` | `Racket` (swept hit test), `RacketFeel` (data class for the hit response), `Grabber` (picking up the racket and balls), `HandVisual` (finger poses), `PoseVelocity` |
 | `Scripts/Machine` | `BallMachine` (BallBot: serves, wide serves, eyes), `StepCue` (arrows toward a wide serve) |
 | `Scripts/Targets` | `Target`, `TargetManager` (placement, golden orb, aim-assist points) |
 | `Scripts/Feedback` | `FeedbackHub` (sound, particles, haptics, popups), `ProceduralSfx`, `ProceduralMusic`, `MusicDirector`, `Crowd`, `BallKid`, `ScorePopup` |
 | `Scripts/UI` | `Hud` (big screen), `MenuTarget`, `Pedestal` |
-| `Editor` | `SceneBuilder` (builds the whole scene), `SceneBuilder.Stadium`, `ArtFactory` (generated meshes and textures), `SponsorArt` (logo bake) |
-| `Settings` | The data assets: `Difficulty Easy/Normal/Hard`, `Court Hard/Clay/Grass`, `Post FX` |
+| `Editor` | `SceneBuilder` (builds the whole scene), `SceneBuilder.Prefabs` (builds the prefabs), `SceneBuilder.Stadium`, `ArtFactory` (generated meshes and textures), `SponsorArt` (logo bake), `SceneDump` (scene snapshot for comparing builds) |
+| `Settings` | The data assets: `Difficulty Easy/Normal/Hard`, `Court Hard/Clay/Grass`, `Scoring Rules`, `Racket Feel`, `Post FX` |
+| `Prefabs` | `Ball`, `BallBot`, `Menu Target`, `Floor Target` (base) with the variants `Floor Target Large/Medium/Small`, and `Orb` (base) with the variant `Golden Orb` |
 | `Tests/EditMode` | Unit tests for the maths and scoring |
 | `Tests/PlayMode` | Not tests: the capture tools (`PreviewCapture`, `DemoAutoPlayer`) that record stills and videos |
 | `Models`, `Textures`, `Shaders`, `Physics` | Imported models, sponsor logos and noise, the hologram hand shader, the ball's physics material |
@@ -164,7 +165,7 @@ ffmpeg -framerate 30 -i C:\temp\session\frame_%05d.jpg -i C:\temp\session\audio.
 
 Systems talk through C# events (`TennisBall.Resolved`, `Racket.BallHit`, `Racket.Swung`) and serialized references set by `SceneBuilder`. Nothing uses `Find` or singletons. Menu targets call public `GameManager` methods (`StartGame`, `CycleCourt`, `ShowHowTo`, `Retry`, `GoToMenu`) through persistent UnityEvents.
 
-Saved data is PlayerPrefs only: `court` (the last surface) and `highscore_0..2` (one per difficulty, by menu order).
+Saved data is PlayerPrefs only: `court` (the last surface) and one high score per difficulty, keyed by the asset's name (`highscore_Difficulty Hard`). Scores saved under the old keys (`highscore_0..2`, by menu position) move to the new keys on the first launch.
 
 ### The rebuild rule
 
@@ -172,11 +173,14 @@ Saved data is PlayerPrefs only: `court` (the last surface) and `highscore_0..2` 
 
 | You change... | Where | Survives Build Scene? |
 |---|---|---|
-| Difficulty or court values | the assets in `Settings/`, in the Inspector | **Yes.** The builder only creates them when they are missing. Delete an asset and rebuild to get the starting values back. |
-| Anything in the scene (positions, component values, new objects) | the scene | **No.** Change `SceneBuilder` instead, then rebuild. |
+| Difficulty, court, scoring or racket feel values | the assets in `Settings/`, in the Inspector | **Yes.** The builder only creates them when they are missing. Delete an asset and rebuild to get the starting values back. |
+| The ball, targets, menu target or BallBot (looks, parts, component values) | the prefabs in `Prefabs/`, in Prefab Mode | **Yes.** Same rule: a prefab is only built when it is missing. Delete it and rebuild to get the generated version back. Size, colour and label of each menu target, and the scene references, are set per instance by the builder. |
+| Anything else in the scene (positions, component values, new objects) | the scene | **No.** Change `SceneBuilder` instead, then rebuild. |
 | Colours of generated materials | `Materials/` | **No.** They are set in `SceneBuilder` (`Mat(...)`, `GlowMat(...)`). |
-| Tunables on a component (racket feel, BallBot timing, target zones) | the field's default in its script, or a `Set(...)` call in `SceneBuilder` | Yes, after a rebuild. Changing a default in a script does not touch the current scene until you rebuild. |
+| Tunables on other components (BallMachine strike zone, target zones, snap step) | the field's default in its script, or a `Set(...)` call in `SceneBuilder` | Yes, after a rebuild. Changing a default in a script does not touch the current scene until you rebuild. |
 | Sponsor logos | the PNGs in `Textures/Sponsors` | Yes |
+
+Data assets are read while the game runs, so edits apply without a rebuild (scoring from the next round). Unlike component values, edits made to an asset in Play mode stay after you press Stop, which makes tuning in the headset easy.
 
 If you would rather edit the scene by hand from now on, stop using Build Scene. The scene and its assets are complete on their own.
 
@@ -184,9 +188,10 @@ If you would rather edit the scene by hand from now on, stop using Build Scene. 
 
 - **Tune a difficulty:** select `Settings/Difficulty Hard` (for example) and edit it. The fields are grouped under headers, and the less obvious ones have tooltips.
 - **Add a court surface:** add a line to `CreateSurfaces()` in `SceneBuilder`, then rebuild. The COURT target cycles through all of them.
-- **Add a difficulty:** add a line to `CreateDifficulties()`, then rebuild. The menu row in `BuildMenu` is laid out for three targets, so move them to make room. Add new levels at the end: high scores are stored by position. `PreviewCapture` also lists the level names.
-- **Change target points:** floor discs and orbs are in `BuildTargets()` in `SceneBuilder`. Points for an in-court shot that misses every target are `TargetManager.CourtPoints`. Combo steps are in `ScoreKeeper`.
-- **Tune the racket:** the fields on `Racket` (restitution, pace, sweet spot, head size). The head size is set in `BuildRacket()`.
+- **Add a difficulty:** add a line to `CreateDifficulties()`, then rebuild. The menu row in `BuildMenu` is laid out for three targets, so move them to make room. High scores are kept per asset name, so the order can change. `PreviewCapture` also lists the level names.
+- **Change scoring:** `Settings/Scoring Rules` holds every number: in-court points, the points of each floor disc (large, medium, small) and orb, the golden orb's points, multiplier, duration and timing, and the combo steps. The numbers on the floor discs follow it.
+- **Tune the racket:** `Settings/Racket Feel` (string bounce, sweet spot, return speeds, hit rumble). The head size stays on the `Racket` component, because it matches the 3D model; it is set in `BuildRacket()`.
+- **Restyle the ball, a target, the menu targets or BallBot:** open its prefab in `Prefabs/`. A change to `Floor Target` or `Orb` reaches their variants too.
 - **Add a menu target:** call `MenuTargetAt(...)` and wire `onHit` to a public method with `UnityEventTools`. See `BuildMenu()` and `BuildHowTo()`.
 
 ### Checks
@@ -200,14 +205,19 @@ Unity.exe -batchmode -projectPath . -runTests -testPlatform EditMode -testFilter
 
 The capture tools (see *Recording a preview without a headset*) also take `TENNIS_SESSION_LEVEL` (`EASY`, `NORMAL` or `HARD`) and `TENNIS_STILLS_DIR` (close-up stills of the hands, menu, How to Play panel, snap step and a wide serve).
 
+**Changing the builder without changing the game.** `SceneDump` writes every object in the scene with its world pose and every serialized value to a sorted text file. Dump, change `SceneBuilder`, rebuild, dump again, and diff the two files: only the changes you meant should show.
+
+```
+set TENNIS_DUMP=C:\temp\before.txt
+Unity.exe -batchmode -quit -nographics -projectPath . -executeMethod TennisArcade.Editor.SceneDump.Dump -logFile dump.log
+```
+
+The keyboard shortcuts 1/2/3 (start a level) and R (back to the menu) are for desktop testing. They work in the editor and in development builds, not in release builds.
+
 ### Known debt
 
-- **No prefabs.** The ball, targets, menu targets and BallBot are put together from primitives in `SceneBuilder`, so an artist cannot open them as prefabs.
-- **Scoring numbers live in three places:** `SceneBuilder.BuildTargets`, `TargetManager.CourtPoints` and `ScoreKeeper`. A single scoring asset would be cleaner.
-- **Racket feel is set on the component, not in an asset.**
-- **High scores are keyed by menu position**, so reordering the difficulties mixes them up.
-- **The keyboard shortcuts** 1/2/3 (start a level) and R (back to the menu) are for desktop testing, and they are also in the build.
-- **`TennisBall.Active` and `MenuTarget.Live` are static lists.** They assume Domain Reload stays on, which is the project's current setting.
+- **Only the reusable pieces are prefabs.** The court, stadium, pedestal, racket, hands, HUD and menus are still built straight into the scene by `SceneBuilder`.
+- **`GameManager` does a lot:** round flow, scoring, high scores, the court surface and the music and crowd intensity. Split it (for example a high-score store and a court selector) when a new mode such as Rally is added.
 
 ## What works
 

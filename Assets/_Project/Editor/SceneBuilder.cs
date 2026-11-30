@@ -13,7 +13,8 @@ namespace TennisArcade.Editor
 {
     /// <summary>
     /// Builds the whole game scene from primitives so it is reproducible from code and reviewable in a diff.
-    /// Tools ▸ Tennis Arcade ▸ Build Scene  (re-run any time; it overwrites the scene and updates the assets).
+    /// Tools ▸ Tennis Arcade ▸ Build Scene  (re-run any time). It rebuilds the scene and the generated materials and
+    /// meshes; the data assets in Settings/ and the prefabs in Prefabs/ are only created when they are missing.
     /// </summary>
     public static partial class SceneBuilder
     {
@@ -27,11 +28,12 @@ namespace TennisArcade.Editor
         public static void BuildScene()
         {
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
-            foreach (string folder in new[] { "Materials", "Settings", "Scenes", "Physics", "Meshes", "Textures" })
+            foreach (string folder in new[] { "Materials", "Settings", "Scenes", "Physics", "Meshes", "Textures", "Prefabs" })
                 EnsureFolder($"{Root}/{folder}");
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             DifficultySettings[] difficulties = CreateDifficulties();
+            var scoring = DataAsset<ScoringRules>("Scoring Rules");
 
             BuildLighting();
             (Renderer courtRenderer, Renderer apronRenderer) = BuildCourt();
@@ -63,6 +65,9 @@ namespace TennisArcade.Editor
             Set(game, "hands", hands);
             Set(hud, "highScoreText", highScores);
             Set(game, "difficulties", difficulties);
+            Set(game, "scoring", scoring);
+            Set(targets, "scoring", scoring);
+            Set(racket, "feel", DataAsset<RacketFeel>("Racket Feel"));
             Set(game, "machine", machine);
             Set(game, "targets", targets);
             Set(game, "racket", racket);
@@ -74,6 +79,7 @@ namespace TennisArcade.Editor
             Set(game, "crowd", crowd);
             BuildSnapStep(head, game, racket, hands);
 
+            RecordOverrides(scene);
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
             AssetDatabase.SaveAssets();
@@ -350,99 +356,21 @@ namespace TennisArcade.Editor
 
         private static TennisBall BuildBallTemplate()
         {
-            GameObject ball = Prim(PrimitiveType.Sphere, "Ball Template", null, new Vector3(0f, -5f, 0f), Vector3.one * 0.09f,
-                Mat("Ball", new Color(0.85f, 1f, 0.2f)), keepCollider: true, castShadows: false);
-            ball.GetComponent<SphereCollider>().sharedMaterial = PhysicsMat();
-            // TennisBall.fbx is a 1 m sphere, so under the 0.09 scale it matches the collider exactly.
-            if (Model("TennisBall", ball.transform, Vector3.zero, Quaternion.identity,
-                    ("JAUNE", Mat("Ball", new Color(0.85f, 1f, 0.2f))), ("BLANC", Mat("Ball Seam", Color.white))))
-                ball.GetComponent<MeshRenderer>().enabled = false;
-
-            var body = ball.AddComponent<Rigidbody>();
-            body.mass = 0.057f;
-            body.linearDamping = 0f;
-            body.angularDamping = 0.3f;
-            body.interpolation = RigidbodyInterpolation.Interpolate;
-            body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
-
-            GameObject shadow = Prim(PrimitiveType.Cylinder, "Blob Shadow", ball.transform, Vector3.zero, Vector3.one,
-                Mat("Ball Shadow", new Color(0.04f, 0.07f, 0.06f), unlit: true), castShadows: false);
-
-            var trail = ball.AddComponent<TrailRenderer>();
-            trail.time = 0.12f;
-            trail.startWidth = 0.07f;
-            trail.endWidth = 0f;
-            trail.minVertexDistance = 0.05f;
-            trail.shadowCastingMode = ShadowCastingMode.Off;
-            trail.sharedMaterial = ParticleMat("Ball Trail Vertex"); // vertex colours, so the trail can turn hot during a combo
-            trail.startColor = TennisBall.NormalTrail;
-            trail.endColor = new Color(TennisBall.NormalTrail.r, TennisBall.NormalTrail.g, TennisBall.NormalTrail.b, 0f);
-
-            var tennisBall = ball.AddComponent<TennisBall>();
-            Set(tennisBall, "blobShadow", shadow.transform);
-            Set(tennisBall, "trail", trail);
+            GameObject ball = Spawn(LoadOrCreatePrefab("Ball", BuildBallPrefab), "Ball Template", null, new Vector3(0f, -5f, 0f));
             ball.SetActive(false);
-            return tennisBall;
+            return ball.GetComponent<TennisBall>();
         }
 
         private static BallMachine BuildBallBot(TennisBall ballTemplate, Transform head, Racket racket, TargetManager targets, FeedbackHub feedback)
         {
-            Transform bot = new GameObject("BallBot").transform;
-            bot.SetPositionAndRotation(new Vector3(0f, 0f, 11.2f), Quaternion.Euler(0f, 180f, 0f));
-            bot.localScale = Vector3.one * 1.4f; // reads as a character from 24 m away, not a prop
-
-            Material white = Mat("Bot White", new Color(0.92f, 0.93f, 0.95f));
-            Material orange = Mat("Bot Orange", new Color(1f, 0.55f, 0.15f));
-            Material dark = Mat("Bot Dark", new Color(0.1f, 0.11f, 0.13f));
-            Material eyeMat = Mat("Bot Eye", new Color(0.2f, 0.9f, 1f) * 2.5f, unlit: true);
-            var muzzle = new GameObject("Muzzle").transform;
-            muzzle.SetParent(bot, false);
-            Renderer leftEye, rightEye;
-            Transform barrel;
-
-            // BallBot.fbx: a four-legged turret, feet at origin, 1.7 m tall, barrels toward +Z.
-            GameObject model = Model("BallBot", bot, Vector3.zero, Quaternion.identity,
-                ("Gral_Metal", orange), ("Black", dark), ("Light", Mat("Bot Visor", new Color(0.05f, 0.15f, 0.2f), unlit: true)));
-            if (model)
-            {
-                var body = bot.gameObject.AddComponent<CapsuleCollider>(); // balls that hit the bot bounce off it
-                body.center = new Vector3(0f, 1.1f, 0f);
-                body.radius = 0.55f;
-                body.height = 1.6f;
-                leftEye = Prim(PrimitiveType.Sphere, "Eye L", bot, new Vector3(-0.11f, 1.32f, 0.47f), Vector3.one * 0.12f, eyeMat).GetComponent<Renderer>();
-                rightEye = Prim(PrimitiveType.Sphere, "Eye R", bot, new Vector3(0.11f, 1.32f, 0.47f), Vector3.one * 0.12f, eyeMat).GetComponent<Renderer>();
-                muzzle.localPosition = new Vector3(0f, 1.22f, 1.4f);
-                barrel = model.transform; // the whole turret squashes on each shot
-            }
-            else
-            {
-                Prim(PrimitiveType.Cylinder, "Base", bot, new Vector3(0f, 0.15f, 0f), new Vector3(0.9f, 0.15f, 0.9f), dark, keepCollider: true);
-                Prim(PrimitiveType.Capsule, "Body", bot, new Vector3(0f, 0.85f, 0f), new Vector3(0.7f, 0.55f, 0.6f), white, keepCollider: true);
-                Prim(PrimitiveType.Sphere, "Head", bot, new Vector3(0f, 1.55f, 0f), new Vector3(0.6f, 0.5f, 0.55f), orange);
-                Prim(PrimitiveType.Cube, "Visor", bot, new Vector3(0f, 1.58f, 0.25f), new Vector3(0.46f, 0.18f, 0.06f), dark);
-                leftEye = Prim(PrimitiveType.Sphere, "Eye L", bot, new Vector3(-0.1f, 1.58f, 0.29f), Vector3.one * 0.09f, eyeMat).GetComponent<Renderer>();
-                rightEye = Prim(PrimitiveType.Sphere, "Eye R", bot, new Vector3(0.1f, 1.58f, 0.29f), Vector3.one * 0.09f, eyeMat).GetComponent<Renderer>();
-                Prim(PrimitiveType.Cylinder, "Antenna", bot, new Vector3(0f, 1.9f, 0f), new Vector3(0.02f, 0.12f, 0.02f), dark);
-                Prim(PrimitiveType.Sphere, "Antenna Tip", bot, new Vector3(0f, 2.05f, 0f), Vector3.one * 0.07f, Mat("Bot Red", new Color(1f, 0.25f, 0.25f), unlit: true));
-                barrel = Prim(PrimitiveType.Cylinder, "Barrel", bot, new Vector3(0f, 1.1f, 0.42f), new Vector3(0.22f, 0.22f, 0.22f), orange, rotation: Quaternion.Euler(90f, 0f, 0f)).transform;
-                muzzle.localPosition = new Vector3(0f, 1.1f, 0.72f);
-            }
-
-            var machine = bot.gameObject.AddComponent<BallMachine>();
+            GameObject bot = Spawn(LoadOrCreatePrefab("BallBot", BuildBallBotPrefab), "BallBot", null, new Vector3(0f, 0f, 11.2f),
+                Quaternion.Euler(0f, 180f, 0f));
+            var machine = bot.GetComponent<BallMachine>();
             Set(machine, "ballTemplate", ballTemplate);
-            Set(machine, "muzzle", muzzle);
-            Set(machine, "barrel", barrel);
-            Set(machine, "eyes", new[] { leftEye, rightEye });
-            const float eyeGlow = 2.5f; // HDR so the eyes bloom, most of all on the serve telegraph
-            Set(machine, "eyeIdle", new Color(0.2f, 0.9f, 1f) * eyeGlow);
-            Set(machine, "eyeTelegraph", new Color(1f, 0.85f, 0.1f) * eyeGlow);
-            Set(machine, "eyeHurt", new Color(1f, 0.25f, 0.25f) * eyeGlow);
-            Set(machine, "eyeHappy", new Color(0.4f, 1f, 0.4f) * eyeGlow);
             Set(machine, "playerHead", head);
             Set(machine, "racket", racket);
             Set(machine, "targets", targets);
             Set(machine, "feedback", feedback);
-            Set(machine, "eyeWide", new Color(1f, 0.45f, 0.1f) * eyeGlow);
 
             // Wide-serve marker (BallMachine moves it): a pulsing disc where the ball will arrive, beside the player and
             // out of view while they watch BallBot, so a glowing lane runs from it toward the net, in view.
@@ -477,75 +405,44 @@ namespace TennisArcade.Editor
         private static TargetManager BuildTargets()
         {
             Transform root = new GameObject("Targets").transform;
-            Material white = Mat("Target Ring", Color.white, unlit: true);
-            Mesh band = ArtFactory.GlowBand();
-            (float radius, int points, Color color, Vector3 pos)[] discs =
+            // Large, medium, small: ScoringRules.floorPoints follows this order.
+            (string size, float radius, int points, Color color, Vector3 pos)[] discs =
             {
-                (1.1f, 10, new Color(0.25f, 0.65f, 1f), new Vector3(-2f, 0.002f, 8f)),
-                (0.75f, 25, new Color(1f, 0.6f, 0.15f), new Vector3(2f, 0.002f, 6f)),
-                (0.45f, 50, new Color(1f, 0.25f, 0.35f), new Vector3(0f, 0.002f, 10f)),
+                ("Large", 1.1f, 10, new Color(0.25f, 0.65f, 1f), new Vector3(-2f, 0.002f, 8f)),
+                ("Medium", 0.75f, 25, new Color(1f, 0.6f, 0.15f), new Vector3(2f, 0.002f, 6f)),
+                ("Small", 0.45f, 50, new Color(1f, 0.25f, 0.35f), new Vector3(0f, 0.002f, 10f)),
             };
-
             var floor = new Target[discs.Length];
             for (int i = 0; i < discs.Length; i++)
             {
-                var (radius, points, color, pos) = discs[i];
-                Transform t = new GameObject($"Floor Target {points}").transform;
-                t.SetParent(root, false);
-                t.localPosition = pos;
-                Material mat = Mat($"Target {points}", color * 1.1f, unlit: true);
-                Prim(PrimitiveType.Cylinder, "Disc", t, Vector3.zero, new Vector3(2f * radius, 0.002f, 2f * radius), mat, castShadows: false);
-                Prim(PrimitiveType.Cylinder, "Ring", t, new Vector3(0f, 0.0005f, 0f), new Vector3(1.3f * radius, 0.002f, 1.3f * radius), white, castShadows: false);
-                Prim(PrimitiveType.Cylinder, "Bull", t, new Vector3(0f, 0.001f, 0f), new Vector3(1.0f * radius, 0.002f, 1.0f * radius), mat, castShadows: false);
-                // A low glowing wall around the disc and a standing number: flat discs vanish at a 20 m grazing angle.
-                var glow = new GameObject("Glow");
-                glow.transform.SetParent(t, false);
-                glow.transform.localScale = new Vector3(2f * radius, 0.45f, 2f * radius);
-                glow.AddComponent<MeshFilter>().sharedMesh = band;
-                var glowRenderer = glow.AddComponent<MeshRenderer>();
-                glowRenderer.sharedMaterial = GlowMat($"Target Glow {points}", color * 1.6f);
-                glowRenderer.shadowCastingMode = ShadowCastingMode.Off;
-                TextMeshPro label = Text("Points", t, new Vector3(0f, 0.75f, 0f), points.ToString(), 4f, Color.white, 2f, 1f);
-                label.outlineWidth = 0.25f;
-                label.outlineColor = new Color32(0, 0, 0, 220);
-                floor[i] = TargetComponent(t.gameObject, false, false, points, radius, color);
-                Set(floor[i], "pulse", glow.transform);
+                var (size, radius, points, color, pos) = discs[i];
+                floor[i] = Spawn(FloorTargetPrefab(size, radius, points, color), $"Floor Target {points}", root, pos).GetComponent<Target>();
             }
 
+            GameObject orbPrefab = LoadOrCreatePrefab("Orb", BuildOrbPrefab);
+            GameObject goldenPrefab = LoadOrCreatePrefab("Golden Orb", () =>
+            {
+                GameObject golden = Instance(orbPrefab);
+                ShapeOrb(golden, 0.35f, 50, new Color(1f, 0.8f, 0.15f), true);
+                return golden;
+            });
             var orbs = new Target[3];
-            for (int i = 0; i < orbs.Length; i++)
-                orbs[i] = Orb(root, $"Orb {i}", 0.3f, 30, new Color(0.85f, 0.35f, 1f), false);
-            Target golden = Orb(root, "Golden Orb", 0.35f, 50, new Color(1f, 0.8f, 0.15f), true);
+            for (int i = 0; i < orbs.Length; i++) orbs[i] = HiddenTarget(orbPrefab, $"Orb {i}", root);
+            Target goldenTarget = HiddenTarget(goldenPrefab, "Golden Orb", root);
 
             var manager = root.gameObject.AddComponent<TargetManager>();
             Set(manager, "floorTargets", floor);
             Set(manager, "floatingTargets", orbs);
-            Set(manager, "goldenTarget", golden);
+            Set(manager, "goldenTarget", goldenTarget);
             return manager;
         }
 
-        private static Target Orb(Transform parent, string name, float radius, int points, Color color, bool golden)
+        /// <summary>An orb waiting off stage: TargetManager places and shows it during a round.</summary>
+        private static Target HiddenTarget(GameObject prefab, string name, Transform parent)
         {
-            GameObject orb = Prim(PrimitiveType.Sphere, name, parent, new Vector3(0f, 2f, 6f), Vector3.one * (2f * radius),
-                Mat(golden ? "Orb Golden" : "Orb", color, emission: color * (golden ? 1.2f : 0.7f)), keepCollider: true);
-            orb.GetComponent<SphereCollider>().isTrigger = true;
-            var body = orb.AddComponent<Rigidbody>();
-            body.isKinematic = true;
-            Prim(PrimitiveType.Cylinder, "Halo", orb.transform, Vector3.zero, new Vector3(1.5f, 0.01f, 1.5f), Mat("Orb Halo", Color.white, unlit: true), castShadows: false);
-            Target target = TargetComponent(orb, true, golden, points, radius, color);
+            GameObject orb = Spawn(prefab, name, parent, new Vector3(0f, 2f, 6f));
             orb.SetActive(false);
-            return target;
-        }
-
-        private static Target TargetComponent(GameObject go, bool floating, bool golden, int points, float radius, Color color)
-        {
-            var target = go.AddComponent<Target>();
-            Set(target, "floating", floating);
-            Set(target, "golden", golden);
-            Set(target, "points", points);
-            Set(target, "radius", radius);
-            Set(target, "color", color);
-            return target;
+            return orb.GetComponent<Target>();
         }
 
         // ---------------------------------------------------------------- feedback & UI
@@ -755,38 +652,10 @@ namespace TennisArcade.Editor
         /// <summary>Round target facing the player: a coloured disc with a white ring and a glowing rim, the label on top, and a ball trigger around it.</summary>
         private static MenuTarget MenuTargetAt(string name, Transform parent, Vector3 localPos, float radius, string label, Color color, FeedbackHub feedback)
         {
-            var root = new GameObject($"Target {name}");
-            root.transform.SetParent(parent, false);
-            root.transform.localPosition = localPos;
-            var trigger = root.AddComponent<SphereCollider>();
-            trigger.isTrigger = true;
-            trigger.radius = radius * 1.1f; // a ball clipping the rim still counts
-
-            Transform face = new GameObject("Face").transform;
-            face.SetParent(root.transform, false);
-            FlatLayer("Rim", face, SavedFlat("Menu Target Rim", ArtFactory.FlatArc(0.94f, 1.08f, 0f, 360f)), radius,
-                Mat($"Menu Target {name} Rim", color * 1.8f, unlit: true), 0f); // HDR, so it blooms
-            FlatLayer("Fill", face, SavedFlat("Menu Target Disc", ArtFactory.FlatDisc(1f)), radius, Mat($"Menu Target {name}", color, unlit: true), -0.004f);
-            FlatLayer("Ring", face, SavedFlat("Menu Target Ring", ArtFactory.FlatArc(0.78f, 0.88f, 0f, 360f)), radius,
-                Mat("Menu Target White", new Color(0.95f, 0.96f, 1f), unlit: true), -0.008f);
-            // Shrinks to fit inside the white ring; dark lettering on the bright discs, white on the darker ones.
-            bool bright = 0.2126f * color.r + 0.7152f * color.g + 0.0722f * color.b > 0.6f;
-            TextMeshPro text = Text("Label", face, new Vector3(0f, 0f, -0.02f), label, radius * 4.4f, bright ? new Color(0.06f, 0.08f, 0.2f) : Color.white,
-                radius * 1.45f, radius * 1.2f);
-            text.enableAutoSizing = true;
-            text.fontSizeMin = radius;
-            text.fontSizeMax = radius * 4.4f;
-            if (!bright)
-            {
-                text.outlineWidth = 0.25f;
-                text.outlineColor = new Color32(10, 12, 30, 255);
-            }
-
-            var target = root.AddComponent<MenuTarget>();
-            Set(target, "face", face);
-            Set(target, "label", text);
+            GameObject go = Spawn(LoadOrCreatePrefab("Menu Target", BuildMenuTargetBase), $"Target {name}", parent, localPos);
+            ShapeMenuTarget(go, name, radius, label, color);
+            var target = go.GetComponent<MenuTarget>();
             Set(target, "feedback", feedback);
-            Set(target, "color", color);
             return target;
         }
 
@@ -818,6 +687,7 @@ namespace TennisArcade.Editor
             Material black = SeeThrough(Mat("Step Fade", new Color(0f, 0f, 0f, 0f), unlit: true), additive: false);
             black.SetFloat("_Cull", (float)CullMode.Off);   // seen from inside
             black.renderQueue = (int)RenderQueue.Overlay; // over the hologram hands and particles too
+            EditorUtility.SetDirty(black); // the queue is set after SeeThrough marked it, so mark it again or it may not save
             GameObject shell = Prim(PrimitiveType.Sphere, "Step Fade", head, Vector3.zero, Vector3.one * 0.2f, black, castShadows: false);
 
             var snap = rig.gameObject.AddComponent<SnapStep>();
@@ -941,6 +811,17 @@ namespace TennisArcade.Editor
         }
 
         // ---------------------------------------------------------------- assets
+
+        /// <summary>Loads a data asset in Settings/, or creates it with the class's default values when it is missing.</summary>
+        private static T DataAsset<T>(string name) where T : ScriptableObject
+        {
+            string path = $"{Root}/Settings/{name}.asset";
+            var asset = AssetDatabase.LoadAssetAtPath<T>(path);
+            if (asset) return asset;
+            asset = ScriptableObject.CreateInstance<T>();
+            AssetDatabase.CreateAsset(asset, path);
+            return asset;
+        }
 
         /// <summary>The game's difficulties, in menu order. The values are only the starting values for a missing asset.</summary>
         private static DifficultySettings[] CreateDifficulties()

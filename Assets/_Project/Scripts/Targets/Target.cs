@@ -1,3 +1,4 @@
+using TMPro;
 using UnityEngine;
 
 namespace TennisArcade
@@ -13,6 +14,7 @@ namespace TennisArcade
         [SerializeField] private float moveAmplitude = 1.5f;
         [SerializeField] private float moveSpeed = 1.2f;
         [SerializeField] private Transform pulse; // floor targets: glow band that breathes so it catches the eye
+        [SerializeField] private TMP_Text pointsLabel; // floor targets: the standing number
 
         public bool IsFloating => floating;
         public bool IsGolden => golden;
@@ -29,6 +31,13 @@ namespace TennisArcade
         private void Awake()
         {
             if (pulse) _pulseScale = pulse.localScale;
+        }
+
+        /// <summary>Set by <see cref="TargetManager"/> from the <see cref="ScoringRules"/> asset.</summary>
+        public void SetPoints(int value)
+        {
+            points = value;
+            if (pointsLabel) pointsLabel.text = value.ToString();
         }
 
         public void Place(Vector3 position, bool moving)

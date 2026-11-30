@@ -21,6 +21,14 @@ namespace TennisArcade
         /// <summary>Balls currently in play, read by the racket each physics step.</summary>
         public static readonly List<TennisBall> Active = new();
 
+        // Static state outlives Play mode when Domain Reload is off: start every session clean.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            Active.Clear();
+            Resolved = null;
+        }
+
         [SerializeField] private float radius = 0.045f;
         [SerializeField, Range(0f, 1f)] private float restitution = 0.75f;
         [SerializeField, Range(0f, 1f)] private float bounceFriction = 0.85f;
@@ -239,7 +247,7 @@ namespace TennisArcade
                     if (Court.InOpponentCourt(pos, radius))
                     {
                         Target target = _targets ? _targets.FindLandingTarget(pos) : null;
-                        Resolve(ShotKind.In, target ? target.Points : TargetManager.CourtPoints, target, pos);
+                        Resolve(ShotKind.In, target ? target.Points : _targets ? _targets.CourtPoints : 0, target, pos);
                     }
                     else
                     {

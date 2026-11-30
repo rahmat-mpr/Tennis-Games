@@ -29,7 +29,7 @@ namespace TennisArcade.Capture
             string dir = Environment.GetEnvironmentVariable("TENNIS_CAPTURE_DIR");
             if (string.IsNullOrEmpty(dir)) Assert.Ignore("Set TENNIS_CAPTURE_DIR to record a preview.");
             int savedQuality = BeginSession();
-            Dictionary<string, int> prefs = SavePrefs("court", "highscore_1");
+            Dictionary<string, int> prefs = SavePrefs("court", "highscore_Difficulty Normal");
             yield return LoadScene();
 
             DemoAutoPlayer player = SpawnPlayer();
@@ -77,7 +77,7 @@ namespace TennisArcade.Capture
             string level = (Environment.GetEnvironmentVariable("TENNIS_SESSION_LEVEL") ?? "NORMAL").ToUpperInvariant();
             int levelIndex = Array.IndexOf(new[] { "EASY", "NORMAL", "HARD" }, level);
             Assert.IsTrue(levelIndex >= 0, $"TENNIS_SESSION_LEVEL must be EASY, NORMAL or HARD, not {level}");
-            string best = $"highscore_{levelIndex}";
+            string best = $"highscore_Difficulty {level[0]}{level.Substring(1).ToLowerInvariant()}"; // GameManager.HighScoreKey
             Dictionary<string, int> prefs = SavePrefs("court", best);
             PlayerPrefs.SetInt("court", 0); // start on hard, so the COURT throw shows the switch to clay
             PlayerPrefs.SetInt(best, 0);    // so the round can end on NEW BEST
