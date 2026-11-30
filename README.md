@@ -1,6 +1,6 @@
 # Target Rush: VR Tennis Arcade
 
-A small VR tennis prototype for PC VR, built with Unity 6.3 and OpenXR. A ball robot called **BallBot** serves to you. You hit the ball back with a racket held in your hand and try to land on scoring targets on the other side of the court. Each round lasts 60 seconds. Shots that land in a row build a combo, and a golden orb doubles your points for a short time.
+A small VR tennis prototype for PC VR and Meta Quest, built with Unity 6.3 and OpenXR. A ball robot called **BallBot** serves to you. You hit the ball back with a racket held in your hand and try to land on scoring targets on the other side of the court. Each round lasts 60 seconds. Shots that land in a row build a combo, and a golden orb doubles your points for a short time.
 
 ## The idea
 
@@ -9,7 +9,7 @@ I compared existing VR racket games before deciding:
 - **What gets praise:** a swing that feels real (*First Person Tennis*, *Racket Club*), and fast score-chasing where you stand still and aim at targets (*C-Smash VRS*).
 - **What gets criticised:** court locomotion such as running or teleporting, which causes motion sickness, and rackets that reward small wrist flicks more than a full swing.
 
-I shortlisted five ideas: target practice, brick wall, AI rally, tennis defense and rhythm tennis. I chose **target practice against a robot ball machine**. It covers every requirement with the lowest risk for one week. It keeps the effort on how the racket feels. The player never moves artificially, so there is nothing to cause motion sickness. The robot has a face, slides along the baseline and flashes its eyes before each serve, so it reads as an opponent rather than a machine.
+I shortlisted five ideas: target practice, brick wall, AI rally, tennis defense and rhythm tennis. I chose **target practice against a robot ball machine**. It covers every requirement with the lowest risk for one week. It keeps the effort on how the racket feels. The player never moves smoothly. The only artificial movement is a short snap step sideways behind a fade, added later for wide serves, so there is nothing to cause motion sickness. The robot has a face, slides along the baseline and flashes its eyes before each serve, so it reads as an opponent rather than a machine.
 
 ## How to play
 
@@ -25,7 +25,7 @@ I shortlisted five ideas: target practice, brick wall, AI rally, tennis defense 
 | Step sideways | During a round, flick either **thumbstick** left or right. A short fade, and you are 1 m over along the baseline, up to 3 m each way. When the round ends you go back to the middle |
 | Restart or go to the menu | **B / Y** on either controller at any time |
 | End of a round | Throw or hit a ball at **RETRY** or **MENU** |
-| Desktop debug | `1` `2` `3` start a difficulty (the racket goes to the right hand), `R` returns to the menu |
+| Desktop debug | `1` `2` `3` start a difficulty (the racket goes to the right hand), `R` returns to the menu (in the editor and development builds only) |
 
 Stand on the yellow marker. Every ball bounces once on your side, and most arrive beside you, on your forehand or backhand. The marker moves with you when you step. Some serves go **wide**, more often and further out on harder levels (up to 2.8 m, two steps): BallBot's eyes turn orange, it turns to the spot, a low beep comes from that side, and an orange lane lights up on the floor. Chevrons 3 m ahead of you point toward it, one for each step still needed, and the first three wide serves also say how to step. Snap-step over to it.
 
@@ -37,7 +37,7 @@ Stand on the yellow marker. Every ball bounces once on your side, and most arriv
 | Blue / orange / red floor disc (smaller discs are worth more) | 10 / 25 / 50 |
 | Floating purple orb | 30 |
 | Golden orb (appears about every 14 s) | 50, and doubles all points for 8 s |
-| Combo | Multiplier ×1 to ×4, rising every 3 shots in a row. An out ball or a miss resets it |
+| Combo | Multiplier ×1 to ×4: the 3rd shot in a row scores ×2, the 6th ×3, the 9th ×4. An out ball or a miss resets it |
 
 ### Difficulty
 
@@ -57,7 +57,7 @@ Stand on the yellow marker. Every ball bounces once on your side, and most arriv
 - **Serves.** BallBot solves the ballistics so each ball clears the net, bounces once and reaches a point next to the player's current head position. See `Ballistics.SolveBounceServe`.
 - **Bounces.** The ground bounce is computed by the game instead of PhysX, so a real flight matches the serve solver exactly. The net and the robot still use real PhysX collisions.
 - **Physics rate.** The physics timestep follows the headset refresh rate (`XRDisplaySubsystem.TryGetDisplayRefreshRate`), so the racket sweep and the ball move in step at 72, 90 or 120 Hz.
-- **Comfort.** All locomotion is turned off, the horizon is stable, the camera never shakes, and walls around the court give a fixed frame of reference.
+- **Comfort.** Smooth locomotion and turning are turned off. The only movement is the snap step: a 1 m hop sideways behind a 0.08 s fade. The horizon is stable, the camera never shakes, and walls around the court give a fixed frame of reference.
 - **Feedback.** Hits trigger haptics that scale with swing speed. Every sound effect is synthesised in code (`ProceduralSfx.cs`), so the project contains no third-party audio. There are particle bursts, floating score popups, a ball trail and a blob shadow under the ball to help judge depth.
 - **Atmosphere.**
   - *Adaptive music* (`MusicDirector`, `ProceduralMusic`): a 112 BPM loop in four layers (pad, bass, drums, lead). All layers start on the same DSP time so they stay in sync. The menu plays only the soft layers. Drums come in during play, the lead comes in on a combo or golden ×2, and every layer plays in the last 10 seconds.
@@ -127,7 +127,7 @@ Both builds use OpenXR. The Quest build uses Meta Quest Support with IL2CPP on 6
 
 `Assets/_Project/Tests/PlayMode/PreviewCapture.cs` records with a demo bot that plays like a person. It takes the racket off the stand, throws balls at menu targets or tosses one up and hits it, winds up and follows through on every swing, and turns its head to follow the ball. The bot moves the real racket, so it goes through the same hit detection and scoring as a player. It uses a much stronger aim assist than the game and goes for the golden orb or a random disc. Each test saves JPG frames and `audio.wav`, which ffmpeg then turns into a video. Set one or both folders:
 
-- `TENNIS_SESSION_DIR`: one full session through the player's eyes, in 1080p. In the menu the bot takes the racket, throws a ball at COURT (clay), then tosses a ball up and hits it into NORMAL. The recording continues through a whole 60-second round and the results, and ends after a throw at MENU brings the bot back to the menu.
+- `TENNIS_SESSION_DIR`: one full session through the player's eyes, in 1080p. In the menu the bot takes the racket, opens HOW TO PLAY and SETTINGS (it turns MUSIC down and up again), throws a ball at COURT (clay), then tosses a ball up and hits it into the level (`TENNIS_SESSION_LEVEL`, NORMAL by default). The recording continues through a whole 60-second round and the results, and ends after a throw at MENU brings the bot back to the menu.
 - `TENNIS_CAPTURE_DIR`: a shortened Normal round from cameras beside the court.
 
 ```
@@ -154,22 +154,37 @@ The one rule to know first: **Build Scene regenerates the scene**, so edits made
 - BallBot serves with forehand and backhand mixes, and its eyes warn you before each serve.
 - Floor targets, floating and moving orbs, the golden ×2 orb, combos, 60-second rounds, results screen, high score for each difficulty.
 - A racket you pick up from a rising stand, and a menu you play by throwing or hitting balls at targets. There are three difficulty levels, and either hand can be the racket hand. You can restart at any time.
+- Wide serves that make you move: a snap step sideways behind a short fade, with a warning before each wide serve (orange eyes, a beep from that side, a lane on the floor and arrows in your eye-line).
+- A How to Play panel with a picture of each control, and a Settings panel: music volume, effects volume, stick sensitivity for the snap step, and the step help on or off. Settings are saved.
+- Three court surfaces (hard, clay, grass) that change how the ball bounces.
+- Atmosphere: adaptive music, a reacting crowd, ball kids, combo calls, and a big screen with the score.
+- Builds for PC VR (`.exe`) and Meta Quest (`.apk`), each from one menu item. A capture bot records gameplay without a headset, and EditMode tests cover the hit, serve and scoring maths (19 tests).
 
 ## What is missing or cut
 
 - **No spin.** There is no Magnus effect or topspin. The ball only spins for looks.
 - **No rally mode.** A boss mode where BallBot returns your shots was planned as a stretch goal and cut to keep the scope safe.
 - **No smooth movement.** The only stick movement is the snap step sideways behind a fade (`SnapStep`), which is the most comfortable kind. Normal serves are aimed beside your head; only wide serves need a step. Walking in the room also works.
-- **No full UI system.** Only world-space text is used: no settings menu and no comfort options such as seated height.
+- **Few comfort options.** The Settings panel covers volume, stick sensitivity and the step help. There is no seated mode, height calibration or snap turn.
+- **The Quest build has not been played on a headset yet.** It builds and installs like any Quest app, but its frame rate is unmeasured: the bloom and HDR may need trimming to hold 72 Hz.
 - **Most of the art is still built from primitives.** It is styled on purpose (see *Look*), but the crowd has no animated characters. The racket, ball and BallBot use Sketchfab models.
 
 ## Assets and tools
 
-- Unity XR Interaction Toolkit 3.5.1, from the *Starter Assets* sample: only the XR Origin rig, with locomotion and interactors turned off.
-- TextMeshPro, Unity URP, OpenXR and Meta OpenXR.
+- Unity XR Interaction Toolkit 3.5.1, from the *Starter Assets* sample: the XR Origin rig, with locomotion and interactors turned off, and the generic controller model (`UniversalController.fbx`) shown in the How to Play panel.
+- Unity XR Hands 1.8.1, from its sample: the left and right hand meshes, used for the hologram hands (driven by the controllers, not by hand tracking).
+- TextMeshPro with its bundled LiberationSans font, Unity URP, OpenXR and Meta OpenXR.
+- The sponsor brands on the boards are made up, and their logos are drawn in code (`Editor/SponsorArt.cs`).
 - **3D models from Sketchfab**, all licensed **CC Attribution 4.0** (https://creativecommons.org/licenses/by/4.0/). I prepared them in Blender through Blender MCP: joined the meshes, straightened the racket head so the strings line up with the hit plane, scaled them to real sizes, set the pivots and exported them as FBX to `Assets/_Project/Models/`. The scene builder replaces their materials with the project's own URP materials, and falls back to primitives if a model file is missing.
   - "Tennis racket" by **turtlemode**: https://sketchfab.com/3d-models/a79f01ba56774f61bbe5a3196e2d7cf4
   - "Simple Tennis Ball" by **photogrammetryblender3D**: https://sketchfab.com/3d-models/1d1deedefdfe47e9835f0703957e576e
   - "Low-Poly Robot" by **Noddity** (used as BallBot): https://sketchfab.com/3d-models/86d19d907c344ee68fe4a00ae6f169e8
 - No third-party textures or sounds. Everything else is built from Unity primitives, and all audio is generated in code.
-- **AI tools:** Claude (Anthropic) was used to research the design, plan the scope, write the code and write this README, and to pick, prepare and export the Sketchfab models in Blender through Blender MCP. Playtesting and tuning in the headset: *(fill in what you changed after testing)*.
+- **Tools:** Blender (preparing the models) and ffmpeg (encoding the gameplay video).
+- **AI tools:** Claude (Anthropic), through Claude Code, was used to:
+  - research the design and plan the scope;
+  - write the code, the tests and the capture bot that records the gameplay video;
+  - write this README and the developer documentation in `docs/`;
+  - make the builds;
+  - pick, prepare and export the Sketchfab models in Blender through Blender MCP.
+- **Playtesting and tuning in the headset:** *(fill in what you tested and changed after playing it)*.
