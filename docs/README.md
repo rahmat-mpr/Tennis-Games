@@ -1,6 +1,6 @@
 # Target Rush: developer documentation
 
-Target Rush is a PC VR tennis arcade made in Unity. You stand on the baseline with a racket in your hand. A robot called BallBot serves to you from the far side of the net, and you hit the balls onto targets for points. A round lasts 60 seconds and has combos, a golden ×2 orb, and wide serves that you reach by stepping sideways. The top-level [README](../README.md) covers the game itself. These pages are for the developer who takes the project over.
+Target Rush is a VR tennis arcade for PC VR and Meta Quest, made in Unity. You stand on the baseline with a racket in your hand. A robot called BallBot serves to you from the far side of the net, and you hit the balls onto targets for points. A round lasts 60 seconds and has combos, a golden ×2 orb, and wide serves that you reach by stepping sideways. The top-level [README](../README.md) covers the game itself. These pages are for the developer who takes the project over.
 
 ## Read in this order
 
@@ -32,7 +32,7 @@ Target Rush is a PC VR tennis arcade made in Unity. You stand on the baseline wi
 - **Two builder outputs ignore the "only when missing" rule:** `Settings/Post FX` gets its values set on every build, and the sponsor PNGs are re-baked whenever a GPU is present. See [Workflows](WORKFLOWS.md#replace-the-sponsor-logos).
 - **`GameManager` does a lot:** round flow, scoring, high scores, the court surface, and the music and crowd intensity. Split it (for example a high-score store and a court selector) when a new mode such as Rally is added.
 - **No automated gameplay test.** The unit tests cover the maths. Gameplay is checked with the capture bot and by playing in the headset.
-- Game limitations (no spin, no rally mode, no settings menu) are listed in the main [README](../README.md#what-is-missing-or-cut).
+- Game limitations (no spin, no rally mode, few comfort options) are listed in the main [README](../README.md#what-is-missing-or-cut).
 
 ## Versions
 

@@ -289,3 +289,19 @@ SETTINGS in the menu opens a panel in the menu targets' place. A row is changed 
 
 - `GameOptions` keeps the values in static fields, saves them to PlayerPrefs on every change (see [Architecture § Saved data](ARCHITECTURE.md#saved-data-playerprefs)) and raises `Changed`.
 - Systems read the values when they need them, so a change applies at once. The defaults reproduce the game as it was before the settings existed.
+
+## 16. Look
+
+One deliberate "toy stadium" style instead of raw primitives.
+
+- **Light and glow:** a light grade and HDR bloom (URP Volume, `Settings/Post FX`). Floodlights, board rims, targets, orbs and BallBot's eyes glow.
+- **Panels and badges:** a rounded scoreboard, results card and candy-style buttons with a darker lip, and real star badges. The meshes are generated in code (`Editor/ArtFactory.cs`).
+- **Targets that read from 20 m:** floor targets have a pulsing glow wall and a standing points label.
+- **Stadium** (`Editor/SceneBuilder.Stadium.cs`):
+  - A seating bowl wraps the court, including behind the player, with seats, aisles with stairs and handrails, and cantilever roofs with beams and struts.
+  - Floodlights and a ribbon board run along the roof edge. There are lit suites, an umpire's chair and players' benches.
+  - The big screen behind BallBot shows the title in the menu, then the score, time and combo during a round. Nothing floats over the court.
+  - All static parts are merged into one mesh per material, so the whole stadium costs a few draw calls.
+- **Sponsors:** made-up brands, so there are no trademark or licence issues. Their logos are baked to PNGs by `Editor/SponsorArt.cs` and appear on the LED boards around the court and on the roof ribbon (see [Workflows](WORKFLOWS.md#replace-the-sponsor-logos) to use your own art).
+- **Crowd:** about 520 spectators wave their arms, and some wear caps. The back rows are emptier.
+- **Details:** the court has subtle surface noise and a painted logo. BallBot is 1.4× bigger than the model, so it reads as a character.
